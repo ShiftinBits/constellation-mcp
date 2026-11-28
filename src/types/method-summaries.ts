@@ -436,7 +436,7 @@ interface GetArchitectureOverviewResult {
 
 // ProjectStructure:
 //   .files    - { total, byType: { ".ts": count, ... }, byParadigm }
-//   .symbols  - { total, byKind: { "function": count, ... }, exported, public }
+//   .symbols  - { total, byKind: { "function": count, ... }, exported, public } (named only; synthetic anonymous scopes excluded)
 //   .modules  - { total, averageSize, largest }
 
 // DependencyOverview:
@@ -476,7 +476,7 @@ interface GetCapabilitiesResult {
   indexedBranch?: string;               // Branch that was indexed (if indexed)
   lastIndexedAt?: string;               // ISO timestamp of last index
   supportedLanguages: string[];         // Languages detected in the project
-  symbolCount: number;                  // Total symbols in the graph
+  symbolCount: number;                  // Named symbols (synthetic anonymous scopes excluded)
   fileCount: number;                    // Total files in the graph
   availableFeatures: {                  // Which API methods have data to work with
     searchSymbols: boolean;

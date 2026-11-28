@@ -739,7 +739,7 @@ return {
 SELECT count(*) AS symbolCount
 FROM Symbol
 WHERE `projectId` = 'proj:adf45ed0a35649d19a7d70edaa9636b1' AND `branch` = 'main'
-  AND name <> '<anonymous>' AND NOT name LIKE '<lambda:%' AND NOT name LIKE '<anonymous@%'
+  AND `name` <> '<anonymous>' AND NOT `name` LIKE '<lambda:%' AND NOT `name` LIKE '<anonymous@%'
 
 -- B: fileCount
 SELECT count(*) AS fileCount
@@ -751,6 +751,7 @@ WHERE `projectId` = 'proj:adf45ed0a35649d19a7d70edaa9636b1' AND `branch` = 'main
 
 - API `symbolCount` should match ArcadeDB `symbolCount`
 - The API counts named symbols only (synthetic anonymous scopes are excluded), so a raw `count(*) FROM Symbol` is expected to be higher
+- The database `symbolCount` can also come out higher than the API's when the branch holds Symbol nodes that no File reaches through `CONTAINS` (for example, leftovers from an earlier index attempt), because the API counts only File-anchored symbols
 - API `fileCount` should match ArcadeDB `fileCount`
 - `isIndexed` should be true if ArcadeDB returns counts > 0
 
