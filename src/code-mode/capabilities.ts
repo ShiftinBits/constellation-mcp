@@ -35,7 +35,12 @@ export interface ProjectCapabilities {
 	/** Programming languages detected in the project */
 	supportedLanguages: string[];
 
-	/** Total number of symbols in the index */
+	/**
+	 * Number of named symbols, read from the architecture overview's
+	 * `structure.symbols.total`. Synthetic anonymous scopes (object-literal
+	 * containers, anonymous class expressions, lambdas) are excluded, so this
+	 * is lower than a raw count of every symbol node.
+	 */
 	symbolCount: number;
 
 	/** Total number of files in the index */
