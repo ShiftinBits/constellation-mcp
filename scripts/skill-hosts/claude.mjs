@@ -4,7 +4,11 @@
  * skills and add arguments and the plugin's report layouts.
  */
 
-import { renameSkillReferences, replaceOnce } from './shared-skill.mjs';
+import {
+	renameRestarts,
+	renameSkillReferences,
+	replaceOnce,
+} from './shared-skill.mjs';
 
 const TOOL = 'mcp__plugin_constellation_constellation__code_intel';
 const BRAND = '✦ >_CONSTELLATION://CODE_INTEL';
@@ -27,8 +31,9 @@ const layout = (topic, ...lines) =>
 	['```', `${BRAND} · ${topic}`, ...lines, '```'].join('\n');
 
 /** A skill only the user can start, which calls the tool directly. */
-const userSkill = ({ from, description, args, body }) => ({
+const userSkill = ({ from, description, args, omits, body }) => ({
 	from,
+	omits,
 	frontmatter: [
 		`description: ${description}`,
 		...(args ?? []),
@@ -43,6 +48,7 @@ const userSkill = ({ from, description, args, body }) => ({
 const architecture = userSkill({
 	from: 'architecture-overview',
 	description: 'Get a high-level overview of the codebase architecture',
+	omits: ['If the call fails'],
 	body: ({
 		content,
 	}) => `Retrieve a high-level architectural overview of the codebase.
@@ -73,6 +79,7 @@ const deps = userSkill({
 	from: 'dependency-analysis',
 	description: 'Analyze dependencies for a file or symbol',
 	args: ['argument-hint: "<file-path> [--reverse]"', 'arguments: path flag'],
+	omits: ['If the call fails'],
 	body: ({ code, content }) => {
 		const query = (heading) =>
 			replaceOnce(code(heading), '"src/path/to/file.ts"', '"$path"');
@@ -143,6 +150,15 @@ const impact = userSkill({
 		'argument-hint: "<symbol-name> [file-path]"',
 		'arguments: symbol path',
 	],
+	omits: [
+		'When to run',
+		'Go wider',
+		'Read the result',
+		'Report',
+		'After the analysis',
+		'If the call fails',
+		'Related skills',
+	],
 	body: ({ content }) => `Analyze the impact of changing the specified symbol.
 
 **Arguments:**
@@ -186,6 +202,7 @@ const unused = userSkill({
 	from: 'dead-code',
 	description: 'Find orphaned/dead code that is exported but never imported',
 	args: ['argument-hint: "[kind: function|class|type|interface|variable]"'],
+	omits: ['Report', 'Confirm before deleting', 'If the call fails'],
 	body: ({
 		code,
 	}) => `Find exported code that is never imported or used anywhere in the codebase.
@@ -240,6 +257,7 @@ const NO_KEY_LINE = '✗ No access key is set · const auth';
 const status = userSkill({
 	from: 'constellation-status',
 	description: 'Check Constellation API connectivity and authentication status',
+	omits: ['Full check', 'Report'],
 	body: ({
 		code,
 	}) => `Check the Constellation API connection status. Call the \`code_intel\` tool with this code:
@@ -296,6 +314,7 @@ const diagnose = userSkill({
 	from: 'constellation-status',
 	description:
 		'Quick health check for Constellation connectivity and authentication',
+	omits: ['Quick check', 'Report'],
 	body: ({
 		code,
 	}) => `Run a quick Constellation health check. Call the \`code_intel\` tool with this code:
@@ -321,7 +340,7 @@ ${health(OK, OK, OK, '✓ ok · <fileCount> files · <symbolCount> symbols · <s
 
 If \`result.partialIndex\` is present, show the index as \`⚠ partial\` instead of \`✓ ok\` and add the last line of \`result.limitations\`.
 
-### If \`result.isIndexed\` is false:
+### If \`result.isIndexed\` is false and \`result.limitations\` contains "Project not indexed":
 
 ${health(
 	OK,
@@ -329,6 +348,18 @@ ${health(
 	OK,
 	'⚠ not indexed',
 	"⚠ This branch hasn't been indexed yet · const index",
+)}
+
+### If \`result.isIndexed\` is false for any other reason:
+
+The check itself failed, so don't suggest indexing.
+
+${health(
+	OK,
+	OK,
+	OK,
+	NOT_CHECKED,
+	"⚠ The index couldn't be checked · <the text in result.limitations> · try again later",
 )}
 
 ### If the response has an error, check \`error.code\`:
@@ -415,11 +446,18 @@ const troubleshooting = {
 description: Diagnose and fix Constellation plugin problems such as API connection failures, authentication errors, indexing problems and MCP server startup issues.
 when_to_use: Trigger when the user asks about "Constellation errors", "fix Constellation", "debug Constellation", "Constellation not working", "API connection issues", "indexing problems", "MCP server", "Failed to reconnect", mentions any Constellation error codes (AUTH_ERROR, PROJECT_NOT_INDEXED, etc.), or when Constellation commands fail.
 allowed-tools: ${TOOL}`,
-	body: ({ withSections }) =>
+	body: ({ content, withSections }) =>
 		withSections({
-			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply.
+			'Find the cause': `${content('Find the cause')}
 
 When you report an error to the user, start with \`${BRAND} · <topic>\` and put the error on one line as \`✗ CODE · headline · next step\`, for example \`✗ API_UNREACHABLE · Constellation's API can't be reached · check your network\`. Write every CLI command with its \`const\` shorthand (\`const auth\`, \`const index\`), even where the error guidance spells out \`constellation\`.`,
+			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply.
+
+Ask the user, and wait for the answer, before you:
+
+- install the CLI globally
+- commit \`constellation.json\`. Say which branch is checked out
+- run \`constellation index\` for the first time. Say that it uploads the structure of the code, such as file paths, symbol names and how they connect, and never the source code`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.
 
 1. Restart Claude Code. MCP connections are made at startup.
@@ -456,9 +494,11 @@ export default {
 		unused,
 	},
 
+	// Claude Code's onboarding and the troubleshooting skill cover setup
+	omits: ['constellation-get-started'],
+
 	transform: (markdown) =>
-		renameSkillReferences(markdown, REFERENCES)
+		renameRestarts(renameSkillReferences(markdown, REFERENCES), 'Claude Code')
 			.replaceAll('the `code_intel` tool', `the \`${TOOL}\` tool`)
-			.replace(/\bconstellation (?=(?:auth|init|index)\b)/g, 'const ')
-			.replaceAll('estart the MCP server', 'estart Claude Code'),
+			.replace(/\bconstellation (?=(?:auth|init|index)\b)/g, 'const '),
 };

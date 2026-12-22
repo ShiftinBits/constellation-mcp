@@ -35,7 +35,7 @@ When the user asks the reverse question, call the `code_intel` tool with this co
 
 ```javascript
 const filePath = "src/path/to/file.ts";
-return await api.getDependents({ filePath, depth: 2, includeSymbols: true });
+return await api.getDependents({ filePath, depth: 2, includeSymbols: true, limit: 100 });
 ```
 
 ### Report the dependents
@@ -47,7 +47,7 @@ return await api.getDependents({ filePath, depth: 2, includeSymbols: true });
 
 ## Files with many dependents
 
-Imports are always complete. Dependents come up to 100 at a time: `pagination.total` is the full count, and when `pagination.hasMore` is true, call again with `offset: 100` or say that the list is partial.
+Imports are always complete. Dependents come up to 100 at a time: `pagination.total` is the full count, and when `pagination.hasMore` is true, call again with `offset: 100`, adding 100 for each further page, or say that the list is partial.
 
 ## If the call fails
 

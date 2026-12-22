@@ -23,7 +23,7 @@ The result is one page of up to 100 symbols. `summary.totalOrphanedSymbols` is t
 1. **Summary**: the total number of unused exports, broken down by kind
 2. **Files**: group `orphanedSymbols` by `filePath`, with the files that have the most first (up to 20)
 3. **Symbols**: for each file, the name, kind, `reason` and `confidence` of each symbol. There is no start line; `lineEnd` is present when known
-4. **Whole files**: anything in `orphanedFiles`, which nothing imports
+4. **Whole files**: anything in `orphanedFiles`, which nothing imports. The list stops at 50 files. When `summary.filesTruncated` is true, say so and give the full count from `summary.totalOrphanedFiles`
 
 Then add this advice:
 
@@ -40,7 +40,13 @@ Check each symbol you plan to delete:
 return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
 ```
 
-`summary.totalUsages` should be 0. For the wider effect of a removal, use the `impact-analysis` skill.
+`summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type, so check an interface or type with this code as well:
+
+```javascript
+return await api.impactAnalysis({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts", excludeTests: false });
+```
+
+`summary.directDependentCount` should also be 0. For the wider effect of a removal, use the `impact-analysis` skill.
 
 ## If the call fails
 

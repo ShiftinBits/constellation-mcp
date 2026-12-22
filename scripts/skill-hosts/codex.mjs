@@ -1,6 +1,10 @@
 /** Codex plugin: short names, `$constellation:<name>` references, UI metadata. */
 
-import { renameSkillReferences, replaceOnce } from './shared-skill.mjs';
+import {
+	renameRestarts,
+	renameSkillReferences,
+	replaceOnce,
+} from './shared-skill.mjs';
 
 const REFERENCES = {
 	'architecture-overview': '`$constellation:architecture`',
@@ -34,11 +38,12 @@ ${policy}dependencies:
 `;
 }
 
-const skill = (name, { from, description, body, ...ui }) => [
+const skill = (name, { from, description, body, omits, ...ui }) => [
 	name,
 	{
 		from,
 		body,
+		omits,
 		frontmatter: frontmatter(name, description),
 		files: { 'agents/openai.yaml': openaiYaml(ui) },
 	},
@@ -74,6 +79,7 @@ export default {
 				'Use only when the user explicitly invokes $constellation:diagnose. Runs a quick health check of Constellation connectivity, authentication, and indexing. Not for code search or analysis.',
 			body: ({ content, section }) =>
 				`# Constellation Diagnose\n\n${content('Full check')}\n\n${section('Report')}`,
+			omits: ['Quick check'],
 			title: 'Constellation Diagnose',
 			summary: 'Quick health check for connectivity and auth',
 			prompt:
@@ -88,8 +94,8 @@ export default {
 				replaceOnce(
 					replaceOnce(
 						body,
-						'6. Check the setup',
-						'6. Open `/hooks` and trust the Constellation hooks.\n7. Check the setup',
+						'7. Check the setup',
+						'7. Open `/hooks` and trust the Constellation hooks.\n8. Check the setup',
 					),
 					'or fully quit and reopen a desktop app,',
 					'or fully quit and reopen a desktop app such as ChatGPT,',
@@ -137,7 +143,8 @@ export default {
 	]),
 
 	transform: (markdown) =>
-		renameSkillReferences(markdown, REFERENCES)
-			.replaceAll('`code_intel`', '`mcp__constellation__code_intel`')
-			.replaceAll('estart the MCP server', 'estart Codex'),
+		renameRestarts(
+			renameSkillReferences(markdown, REFERENCES),
+			'Codex',
+		).replaceAll('`code_intel`', '`mcp__constellation__code_intel`'),
 };

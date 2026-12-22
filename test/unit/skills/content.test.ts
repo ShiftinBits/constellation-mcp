@@ -1,12 +1,16 @@
 /**
  * Checks the text of the shared skills in `skills/` against the server they
- * describe: valid skill files, working queries and a complete error reference.
+ * describe: valid skill files, working queries, result fields that exist and a
+ * complete error reference. The Claude profile names many result fields of its
+ * own, so its exported skills get the same field check.
  */
 
 import { describe, expect, it, jest } from '@jest/globals';
 import * as contracts from '@constellationdev/types';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { ConstellationClient } from '../../../src/client/constellation-client.js';
 import { CodeModeSandbox } from '../../../src/code-mode/sandbox.js';
@@ -21,12 +25,34 @@ const FILES = fs
 	.filter((file) => file.endsWith('.md'))
 	.sort();
 
-/** Every fenced JavaScript block in the skills, labelled by file. */
+/** The fenced JavaScript blocks of a skill. */
+const snippets = (text: string) =>
+	[...text.matchAll(/^```javascript\n(.*?)^```$/gms)].map((match) => match[1]);
+
+/** Every JavaScript block in the skills, labelled by file. */
 const SNIPPETS = FILES.flatMap((file) =>
-	[...read(file).matchAll(/^```javascript\n(.*?)^```$/gms)].map(
-		(match, index): [string, string] => [`${file} #${index + 1}`, match[1]],
-	),
+	snippets(read(file)).map((code, index): [string, string] => [
+		`${file} #${index + 1}`,
+		code,
+	]),
 );
+
+/** The Claude plugin's `SKILL.md` files, as `[label, text]`. */
+function exportClaudeSkills(): Array<[string, string]> {
+	const out = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-skills-'));
+	try {
+		const script = path.resolve('scripts/export-skills.mjs');
+		execFileSync(process.execPath, [script, '--host', 'claude', '--out', out]);
+		return fs
+			.readdirSync(out)
+			.map((name) => [
+				`claude: ${name}`,
+				fs.readFileSync(path.join(out, name, 'SKILL.md'), 'utf8'),
+			]);
+	} finally {
+		fs.rmSync(out, { recursive: true, force: true });
+	}
+}
 
 const SYMBOL = {
 	id: 'symbol-1',
@@ -36,14 +62,68 @@ const SYMBOL = {
 	line: 1,
 };
 
-/** Data for the calls whose result a snippet reads; `{}` for the others. */
-const RESPONSES: Record<string, unknown> = {
-	search_symbols: { symbols: [SYMBOL] },
-	find_circular_dependencies: { cycles: [] },
-};
+/** The parts of a wire schema's definition that `example` reads. */
+interface SchemaNode {
+	shape?: Record<string, SchemaNode>;
+	_def: {
+		typeName: string;
+		type?: SchemaNode;
+		innerType?: SchemaNode;
+		valueType?: SchemaNode;
+		values?: string[];
+		value?: unknown;
+	};
+}
+
+/** A value holding every field of a wire schema, optional ones included. */
+function example({ shape, _def: def }: SchemaNode): unknown {
+	switch (def.typeName) {
+		case 'ZodObject':
+			return Object.fromEntries(
+				Object.entries(shape!).map(([key, field]) => [key, example(field)]),
+			);
+		case 'ZodArray':
+			return [example(def.type!)];
+		case 'ZodRecord':
+			return { key: example(def.valueType!) };
+		case 'ZodOptional':
+		case 'ZodNullable':
+			return example(def.innerType!);
+		case 'ZodEnum':
+			return def.values![0];
+		case 'ZodAny':
+		case 'ZodString':
+			return 'text';
+		case 'ZodLiteral':
+			return def.value;
+		case 'ZodNumber':
+			return 1;
+		case 'ZodBoolean':
+			return true;
+		default:
+			throw new Error(`No example for a ${def.typeName}`);
+	}
+}
+
+/** `ParamsSchema` or `ResultSchema` of an API tool. */
+function wireSchema(tool: string, suffix: string): unknown {
+	const method = tool.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+	const schema = (contracts as Record<string, unknown>)[method + suffix];
+	if (!schema) throw new Error(`No ${suffix} for ${tool}`);
+	return schema;
+}
+
+/** What the API answers: every field in the result schema of the tool. */
+function response(tool: string) {
+	const data = example(wireSchema(tool, 'ResultSchema') as SchemaNode);
+	// Core pages the dependents, but the wire schema doesn't declare it
+	return tool === 'get_dependents'
+		? { ...(data as object), pagination: { total: 1, hasMore: true } }
+		: data;
+}
 
 /** Runs a snippet in the real sandbox and returns its result and API calls. */
-async function run(code: string, responses = RESPONSES) {
+async function run(code: string, responses: Record<string, unknown> = {}) {
 	const calls: Array<{ tool: string; params: Record<string, unknown> }> = [];
 	const spy = jest
 		.spyOn(ConstellationClient.prototype, 'executeMcpTool')
@@ -51,8 +131,14 @@ async function run(code: string, responses = RESPONSES) {
 			calls.push({ tool, params: { ...(params as object) } });
 			return {
 				success: true,
-				data: responses[tool] ?? {},
-				metadata: { toolName: tool, executionTime: 1, cached: false },
+				data: responses[tool] ?? response(tool),
+				metadata: {
+					toolName: tool,
+					executionTime: 1,
+					cached: false,
+					lastIndexedAt: '2026-01-01T00:00:00.000Z',
+					partialIndex: { failedFileCount: 1 },
+				},
 			} as never;
 		});
 	try {
@@ -64,6 +150,9 @@ async function run(code: string, responses = RESPONSES) {
 				apiKey: 'test-key',
 				gitRoot: '/test/project',
 			} as ConfigContext,
+			// The limit applies to the heap of the whole process, so the default
+			// would stop snippets depending on what else this Jest worker has loaded
+			memoryLimit: 4096,
 		});
 		return { ...(await sandbox.execute(code)), calls };
 	} finally {
@@ -73,11 +162,69 @@ async function run(code: string, responses = RESPONSES) {
 
 /** The wire schema for a tool's parameters, rejecting unknown ones. */
 function paramsSchema(tool: string) {
-	const method = tool.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
-	const schema = (contracts as Record<string, unknown>)[
-		`${method}ParamsSchema`
-	];
+	const schema = wireSchema(tool, 'ParamsSchema');
 	return (schema as typeof contracts.findOrphanedCodeParamsSchema).strict();
+}
+
+/** Names in the skills that look like a result field but are something else. */
+const OTHER_NAMES = new Set([
+	...['result', 'asOfCommit', 'true', 'false'], // the tool's response
+	...['cwd', 'offset'], // parameters
+	...['apiUrl', 'projectId', 'constellation.json'], // project configuration
+	...['class', 'function', 'interface', 'type', 'variable'], // symbol kinds
+	...['low', 'medium', 'high', 'critical'], // risk levels
+	...['const', 'constellation', 'impactGate'], // CLI and plugin
+]);
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null;
+
+/** Whether `field`, such as `summary.totalUsages`, exists directly in `value`. */
+const hasPath = (value: unknown, field: string) =>
+	field
+		.split('.')
+		.reduce<unknown>(
+			(parent, key) => (isObject(parent) ? parent[key] : undefined),
+			value,
+		) !== undefined;
+
+/** Whether `field` exists in `value` or in anything nested in it. */
+const hasField = (value: unknown, field: string): boolean =>
+	hasPath(value, field) ||
+	(isObject(value) &&
+		Object.values(value).some((child) => hasField(child, field)));
+
+/**
+ * The result fields a skill names that none of its own queries returns. Dotted
+ * names are paths from the top of a result; a single name may be nested, as in
+ * "`severity` of each entry". `<name>` placeholders in report layouts count too.
+ */
+async function unknownFields(text: string) {
+	const results: unknown[] = [];
+	for (const code of snippets(text)) {
+		const nameOnly = code.replace(/(const filePath = )"[^"]*"/, '$1""');
+		for (const variant of new Set([code, nameOnly])) {
+			const { error, result } = await run(variant);
+			expect(error).toBeUndefined();
+			results.push(JSON.parse(JSON.stringify(result)));
+		}
+	}
+
+	const prose = text.replace(/^\s*```.*?^\s*```$/gms, '');
+	const isOther = (name: string) =>
+		OTHER_NAMES.has(name) || /^(error|resultContext)\./.test(name);
+	const named = [...prose.matchAll(/`([a-z][a-z0-9.]*)(?:\[\])?`/gi)]
+		.map(([, name]) => name.replace(/^result\./, ''))
+		.filter((name) => !isOther(name))
+		.filter((name) => {
+			const exists = name.includes('.') ? hasPath : hasField;
+			return !results.some((result) => exists(result, name));
+		});
+	const placeholders = [...text.matchAll(/<([a-z]+[A-Z.][\w.]*)>/g)]
+		.map(([, name]) => name)
+		.filter((name) => !isOther(name))
+		.filter((name) => !results.some((result) => hasField(result, name)));
+	return [...new Set([...named, ...placeholders])];
 }
 
 describe('shared skills', () => {
@@ -99,6 +246,34 @@ describe('shared skills', () => {
 		}
 	});
 
+	it.each([
+		...FILES.filter((file) => snippets(read(file)).length > 0).map(
+			(file): [string, string] => [file, read(file)],
+		),
+		...exportClaudeSkills().filter(([, text]) => snippets(text).length > 0),
+	])('should name only result fields that exist in %s', async (_, text) => {
+		expect(await unknownFields(text)).toEqual([]);
+	});
+
+	it.each([
+		['a field in the text', '`summary.totalUsages`', '`summary.usageTotal`'],
+		['a nested field', '`orphanedSymbols`', '`orphans`'],
+	])('should notice %s that does not exist', async (_, from, to) => {
+		const text = read('dead-code/SKILL.md');
+		expect(text).toContain(from);
+		expect(await unknownFields(text.replaceAll(from, to))).toEqual([
+			to.replaceAll('`', ''),
+		]);
+	});
+
+	it('should notice a query that reads a field that does not exist', async () => {
+		const text = read('dependency-analysis/SKILL.md');
+		expect(text).toContain('circular.cycles');
+		expect(
+			await unknownFields(text.replace('circular.cycles', 'circular.loops')),
+		).toContain('cycles');
+	});
+
 	describe('impact query without a file path', () => {
 		const [, code] = SNIPPETS.find(([label]) =>
 			label.startsWith(path.join('impact-analysis', 'SKILL.md')),
@@ -109,7 +284,10 @@ describe('shared skills', () => {
 		);
 
 		it('should analyze the only exact match by its ID', async () => {
-			const { calls } = await run(query);
+			const { calls, error } = await run(query, {
+				search_symbols: { symbols: [SYMBOL] },
+			});
+			expect(error).toBeUndefined();
 			expect(calls.map(({ tool }) => tool)).toEqual([
 				'search_symbols',
 				'impact_analysis',
@@ -119,14 +297,15 @@ describe('shared skills', () => {
 
 		it('should return the candidates when the name is ambiguous', async () => {
 			const other = { ...SYMBOL, id: 'symbol-2', filePath: 'src/other.ts' };
-			const { calls, result } = await run(query, {
+			const { calls, error, result } = await run(query, {
 				search_symbols: { symbols: [SYMBOL, other] },
 			});
+			expect(error).toBeUndefined();
 			expect(calls).toHaveLength(1);
 			expect(JSON.parse(JSON.stringify(result))).toMatchObject({
 				candidates: [
-					{ filePath: 'src/path/to/file.ts' },
-					{ filePath: 'src/other.ts' },
+					{ id: 'symbol-1', filePath: 'src/path/to/file.ts' },
+					{ id: 'symbol-2', filePath: 'src/other.ts' },
 				],
 			});
 		});

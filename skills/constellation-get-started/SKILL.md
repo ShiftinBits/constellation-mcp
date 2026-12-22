@@ -5,14 +5,15 @@ description: Use to set up Constellation in a project, or when the access key is
 
 # Get Started with Constellation
 
-Walk the user through these steps in order. Skip any that are already done.
+Walk the user through these steps in order. Skip any that are already done. Where a step says to ask, wait for the user's answer before you act.
 
-1. Install the CLI with `npm install -g @constellationdev/cli`, or run it on demand with `npx @constellationdev/cli`.
+1. Ask before installing the CLI globally with `npm install -g @constellationdev/cli`. If the user would rather not, run it on demand with `npx @constellationdev/cli`.
 2. Run `constellation auth` to sign in. It stores the access key in the `CONSTELLATION_ACCESS_KEY` environment variable. A valid key starts with `ak:`.
 3. In the project root, run `constellation init` to create `constellation.json`.
-4. Commit `constellation.json`, then run `constellation index`. It needs a clean working tree and the branch named in `constellation.json`.
-5. Restart the MCP server so it picks up the new key.
-6. Check the setup with the `constellation-status` skill.
+4. Ask before committing `constellation.json`, and say which branch is checked out.
+5. Ask before running `constellation index` for the first time. Say that it uploads the structure of the code, such as file paths, symbol names and how they connect, and never the source code. It needs a clean working tree and the branch named in `constellation.json`.
+6. Restart the MCP server so it picks up the new key.
+7. Check the setup with the `constellation-status` skill.
 
 ## If the key is still missing
 

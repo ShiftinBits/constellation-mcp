@@ -26,26 +26,72 @@ export function renameSkillReferences(markdown, references) {
 	});
 }
 
+/**
+ * Rewrites every "restart the MCP server" to name the app the user restarts.
+ * Any other wording after "restart" would reach the user as it is, so it fails.
+ */
+export function renameRestarts(markdown, app) {
+	const result = markdown.replaceAll(
+		'estart the MCP server',
+		() => `estart ${app}`,
+	);
+	for (const [text, next] of result.matchAll(/\brestart\w*(.{0,40})/gi)) {
+		if (!next.startsWith(` ${app}`)) {
+			throw new Error(
+				`Write "restart the MCP server" instead of ${JSON.stringify(text)}`,
+			);
+		}
+	}
+	return result;
+}
+
+/** The `##` sections of a Markdown text by heading, ignoring code blocks. */
+function splitSections(body) {
+	const sections = new Map();
+	let heading;
+	let fence;
+	for (const line of body.split(/^/m)) {
+		const [, marker, info] = /^\s*(`{3,}|~{3,})(.*)/.exec(line) ?? [];
+		if (!fence) {
+			fence = marker;
+		} else if (marker?.startsWith(fence) && !info.trim()) {
+			fence = undefined;
+		}
+		if (!fence && line.startsWith('## ')) {
+			heading = line.slice(3).trim();
+			if (sections.has(heading)) {
+				throw new Error(`Two sections are called "${heading}"`);
+			}
+			sections.set(heading, '');
+		}
+		if (heading) sections.set(heading, sections.get(heading) + line);
+	}
+	return sections;
+}
+
 /** Splits a `SKILL.md` into frontmatter, body and `##` sections. */
 export function parseSkill(text) {
 	const match = /^---\n(.*?)\n---\n(.*)$/s.exec(text);
 	if (!match) throw new Error('SKILL.md has no frontmatter');
 	const [, frontmatter, body] = match;
 
-	const sections = new Map(
-		body
-			.split(/^(?=## )/m)
-			.slice(1)
-			.map((section) => [/^## (.*)$/m.exec(section)[1], section]),
-	);
+	const sections = splitSections(body);
+	const unused = new Set(sections.keys());
 	const section = (heading) => {
 		if (!sections.has(heading)) throw new Error(`No section "${heading}"`);
+		unused.delete(heading);
 		return sections.get(heading);
 	};
 
 	return {
 		frontmatter,
-		body,
+		/** The headings of the sections nothing has read yet. */
+		unusedSections: () => [...unused],
+		/** The whole text below the frontmatter. */
+		get body() {
+			unused.clear();
+			return body;
+		},
 		/** A `##` section, heading included. */
 		section,
 		/** A `##` section without its heading. */
@@ -61,6 +107,7 @@ export function parseSkill(text) {
 		},
 		/** The body with some sections replaced by the host's own. */
 		withSections(replacements) {
+			unused.clear();
 			return Object.entries(replacements).reduce(
 				(result, [heading, replacement]) =>
 					replaceOnce(

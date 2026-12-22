@@ -5,7 +5,7 @@ description: Use before renaming, moving, deleting or changing the signature of 
 
 # Impact Analysis
 
-Use the `code_intel` tool to see what a code change affects before making it: the files and dependents involved, public API exposure and risk level.
+Use the `code_intel` tool to see what a code change affects before making it: the files and dependents involved, public API exposure and risk level. If the user hasn't named a symbol or file, ask which one to analyze.
 
 ## When to run
 
@@ -34,14 +34,20 @@ if (!filePath) {
   const exact = symbols.filter((s) => s.name === symbolName);
   if (exact.length !== 1) {
     const candidates = exact.length ? exact : symbols;
-    return { candidates: candidates.map(({ name, kind, filePath, line }) => ({ name, kind, filePath, line })) };
+    return { candidates: candidates.map(({ id, name, kind, filePath, line }) => ({ id, name, kind, filePath, line })) };
   }
   target = { symbolId: exact[0].id };
 }
 return await api.impactAnalysis({ ...target, depth: 3, excludeTests: false });
 ```
 
-If it returns `candidates`, there was no single exact match. Pick the right one, or ask the user, and run it again with that candidate's `name` and `filePath`. An empty list means nothing in the index matches.
+If it returns `candidates`, there was no single exact match. Pick the right one, or ask the user, then run the analysis with that candidate's `id`:
+
+```javascript
+return await api.impactAnalysis({ symbolId: "candidate-id", depth: 3, excludeTests: false });
+```
+
+An empty list means nothing in the index matches.
 
 Keep `excludeTests: false`. Test files are left out by default, which makes the test counts read 0.
 
@@ -63,6 +69,8 @@ Before deleting code that looks unused, confirm that nothing refers to it:
 ```javascript
 return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
 ```
+
+`summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type. For an interface or type, the analysis above must also show a `summary.directDependentCount` of 0.
 
 ## Read the result
 

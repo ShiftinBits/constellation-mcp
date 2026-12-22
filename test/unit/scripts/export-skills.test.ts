@@ -44,15 +44,16 @@ describe('export-skills', () => {
 	let temp: string;
 	let out: string;
 
-	const run = (...args: string[]) => {
+	const runScript = (script: string, ...args: string[]) => {
 		// Started elsewhere: the script must find the skills by its own location
 		const { status, stdout, stderr } = spawnSync(
 			process.execPath,
-			[SCRIPT, ...args],
+			[script, ...args],
 			{ cwd: temp, encoding: 'utf8' },
 		);
 		return { status, stdout, stderr };
 	};
+	const run = (...args: string[]) => runScript(SCRIPT, ...args);
 	const read = (file: string) => fs.readFileSync(path.join(out, file), 'utf8');
 	const files = () =>
 		fs
@@ -81,7 +82,12 @@ describe('export-skills', () => {
 					/^---\n(?:.+\n)+---\n\n<!-- Generated .* Do not edit\. -->\n\n/,
 				);
 			}
-			for (const file of files()) expect(read(file)).not.toContain('\r');
+			for (const file of files()) {
+				expect(read(file)).not.toContain('\r');
+				if (file.endsWith('.md')) {
+					expect(read(file)).toMatch(/^<!-- Generated .* -->$/m);
+				}
+			}
 		});
 
 		it('should pass --check on its own output', () => {
@@ -120,6 +126,155 @@ describe('export-skills', () => {
 		expect(status).toBe(1);
 		expect(stderr).toContain('extra: old.md');
 		expect(files()).toContain('old.md');
+	});
+
+	it('should ignore .DS_Store', () => {
+		run('--host', 'claude', '--out', out);
+		fs.writeFileSync(path.join(out, '.DS_Store'), '');
+		fs.writeFileSync(path.join(out, 'deps/.DS_Store'), '');
+		expect(run('--host', 'claude', '--out', out, '--check').status).toBe(0);
+		expect(run('--host', 'claude', '--out', out).status).toBe(0);
+	});
+
+	describe.each([
+		['file', 'deps/SKILL.md'],
+		['folder', 'deps'],
+	])('with a symlinked %s in the output folder', (_, link) => {
+		let outside: string;
+
+		beforeEach(() => {
+			run('--host', 'claude', '--out', out);
+			// Same content as the export, so only the link itself is wrong
+			outside = path.join(temp, 'outside');
+			fs.renameSync(path.join(out, link), outside);
+			fs.symlinkSync(outside, path.join(out, link));
+		});
+
+		it('should fail --check', () => {
+			const { status, stderr } = run(
+				...['--host', 'claude', '--out', out, '--check'],
+			);
+			expect(status).toBe(1);
+			expect(stderr).toContain(`symlink: ${link}`);
+		});
+
+		it('should export nothing', () => {
+			const target = link === 'deps' ? path.join(outside, 'SKILL.md') : outside;
+			fs.writeFileSync(target, 'theirs\n');
+			fs.rmSync(path.join(out, 'architecture'), { recursive: true });
+
+			const { status, stderr } = run('--host', 'claude', '--out', out);
+			expect(status).toBe(1);
+			expect(stderr).toContain(`Nothing was exported`);
+			expect(stderr).toContain(link);
+			expect(fs.readFileSync(target, 'utf8')).toBe('theirs\n');
+			expect(fs.existsSync(path.join(out, 'architecture'))).toBe(false);
+		});
+	});
+
+	describe('after an edit to a shared skill', () => {
+		/** Exports from a copy of the skills in which `edit` changed one. */
+		const exportEdited = (
+			host: string,
+			skill: string,
+			edit: (text: string) => string,
+		) => {
+			const repo = path.join(temp, 'repo');
+			for (const folder of ['scripts', 'skills']) {
+				fs.cpSync(path.resolve(folder), path.join(repo, folder), {
+					recursive: true,
+				});
+			}
+			const file = path.join(repo, 'skills', skill, 'SKILL.md');
+			const text = fs.readFileSync(file, 'utf8');
+			expect(edit(text)).not.toBe(text);
+			fs.writeFileSync(file, edit(text));
+			const script = path.join(repo, 'scripts/export-skills.mjs');
+			return runScript(script, '--host', host, '--out', out);
+		};
+		const append = (addition: string) => (text: string) => text + addition;
+
+		it('should not take a "## " line in a code block for a section', () => {
+			const code = '```bash\n## a comment\necho done\n```';
+			const { status, stderr } = exportEdited(
+				'claude',
+				'architecture-overview',
+				(text) => text.replace('## Report\n', `## Report\n\n${code}\n`),
+			);
+			expect(stderr).toBe('');
+			expect(status).toBe(0);
+			expect(read('architecture/SKILL.md')).toContain(code);
+			expect(read('architecture/SKILL.md')).toContain('7. **Observations**');
+		});
+
+		it.each([
+			'The `dead-code` skill helps.',
+			'Use the `dependency-analysis` and `dead-code` skills.',
+			'Use the `constellation-status` check.',
+		])('should fail on a skill name it cannot replace: %s', (text) => {
+			for (const host of ['claude', 'codex']) {
+				const { status, stderr } = exportEdited(
+					host,
+					'constellation-troubleshooting',
+					append(`\n${text}\n`),
+				);
+				expect(status).toBe(1);
+				expect(stderr).toContain('names the shared skill');
+				expect(fs.existsSync(out)).toBe(false);
+			}
+		});
+
+		it.each([
+			'Restart the server.',
+			'Restarting the MCP server helps.',
+			'Then restart it.',
+		])('should fail on a restart it cannot replace: %s', (text) => {
+			for (const host of ['claude', 'codex']) {
+				const { status, stderr } = exportEdited(
+					host,
+					'constellation-troubleshooting',
+					append(`\n${text}\n`),
+				);
+				expect(status).toBe(1);
+				expect(stderr).toContain('Write "restart the MCP server" instead of');
+				expect(fs.existsSync(out)).toBe(false);
+			}
+		});
+
+		it.each([
+			['claude', 'dead-code'],
+			['codex', 'constellation-status'],
+		])('should fail for %s on a new section in %s', (host, skill) => {
+			const { status, stderr } = exportEdited(
+				host,
+				skill,
+				append('\n## Brand new\n\nText.\n'),
+			);
+			expect(status).toBe(1);
+			expect(stderr).toContain('neither used nor omitted: Brand new');
+			expect(fs.existsSync(out)).toBe(false);
+		});
+
+		it('should fail when a section left out on purpose is gone', () => {
+			const { status, stderr } = exportEdited('claude', 'dead-code', (text) =>
+				text.replace('## Confirm before deleting', '## Confirm first'),
+			);
+			expect(status).toBe(1);
+			expect(stderr).toContain('neither used nor omitted: Confirm first');
+		});
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+		['claude', 'constellation-troubleshooting'],
+	])('should ask before each setup step in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(/\bask\b.*\binstall/is);
+		expect(text).toMatch(/\bask\b.*\bcommit.*which branch is checked out/is);
+		expect(text).toMatch(/\bask\b.*index` for the first time/is);
+		expect(text).toContain('never the source code');
 	});
 
 	it.each([
