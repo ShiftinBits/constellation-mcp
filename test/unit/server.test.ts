@@ -19,6 +19,7 @@ import {
 	serveStdio,
 	type StdioServerHandle,
 } from '@modelcontextprotocol/server/stdio';
+import path from 'path';
 import { CodeModeRuntime } from '../../src/code-mode/runtime.js';
 import {
 	configCache,
@@ -26,6 +27,7 @@ import {
 } from '../../src/config/config-cache.js';
 import type { ConstellationConfig } from '../../src/config/config.js';
 import { buildServer } from '../../src/server.js';
+import { loadSkillCatalog } from '../../src/skills.js';
 import { METHOD_SUMMARIES } from '../../src/types/method-summaries.js';
 
 // Mock worker-path to avoid import.meta.url (not supported in ts-jest CJS mode)
@@ -432,6 +434,116 @@ describe('buildServer', () => {
 			const res = await modernRequest('resources/read', { uri });
 			expect(res.error?.code).toBe(-32602);
 			expect(res.error?.data?.uri).toBe(uri);
+		});
+	});
+
+	describe.each(['2026-07-28', '2025-11-25'])('skills on %s', (protocol) => {
+		const SKILLS = [
+			'architecture-overview',
+			'constellation-get-started',
+			'constellation-status',
+			'constellation-troubleshooting',
+			'dead-code',
+			'dependency-analysis',
+			'impact-analysis',
+		];
+		const EXTENSION = 'io.modelcontextprotocol/skills';
+		const modern = protocol === '2026-07-28';
+		let handle: StdioServerHandle;
+		let client: ReturnType<typeof createClient>;
+
+		const request = (method: string, params = {}) =>
+			client.request(method, {
+				...params,
+				...(modern ? { _meta: MODERN_META } : {}),
+			});
+
+		/** Connects and returns the capabilities the server advertises. */
+		async function connect(serveSkills: boolean) {
+			const skills = serveSkills
+				? await loadSkillCatalog(path.resolve('skills'))
+				: undefined;
+			const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+			client = createClient(clientSide);
+			await clientSide.start();
+			handle = serveStdio(() => buildServer({ ...SERVER_OPTIONS, skills }), {
+				transport: serverSide,
+			});
+			const res = modern
+				? await request('server/discover')
+				: await request('initialize', {
+						protocolVersion: protocol,
+						capabilities: {},
+						clientInfo: { name: 'server-test', version: '0.0.0' },
+					});
+			if (!modern) await client.notify('notifications/initialized');
+			return res.result?.capabilities as Record<string, unknown>;
+		}
+
+		afterEach(async () => {
+			await handle.close();
+		});
+
+		it('should advertise and serve nothing about skills when off', async () => {
+			expect(await connect(false)).toEqual({
+				resources: { listChanged: true },
+				tools: { listChanged: true },
+			});
+			const [list, resources, templates] = await Promise.all([
+				request('skills/list'),
+				request('resources/list'),
+				request('resources/templates/list'),
+			]);
+			expect(list.error?.code).toBe(-32601);
+			expect(JSON.stringify([resources, templates])).not.toContain('skill://');
+		});
+
+		it('should list all seven skills when on', async () => {
+			const capabilities = await connect(true);
+			expect(capabilities.extensions).toHaveProperty([EXTENSION]);
+			const res = await request('skills/list');
+			const skills = res.result?.skills as { frontmatter: { name: string } }[];
+			expect(skills.map((skill) => skill.frontmatter.name)).toEqual(SKILLS);
+		});
+
+		it('should serve a skill and its reference file when on', async () => {
+			await connect(true);
+			const base = 'skill://constellation-troubleshooting';
+			const [skill, reference] = await Promise.all([
+				request('resources/read', { uri: `${base}/SKILL.md` }),
+				request('resources/read', { uri: `${base}/references/error-codes.md` }),
+			]);
+			expect(JSON.stringify(skill.result?.contents)).toContain(
+				'# Constellation Troubleshooting',
+			);
+			expect(JSON.stringify(reference.result?.contents)).toContain(
+				'AUTH_ERROR',
+			);
+		});
+
+		it('should keep serving the tool and other resources when on', async () => {
+			await connect(true);
+			const [tools, guide] = await Promise.all([
+				request('tools/list'),
+				request('resources/read', { uri: 'constellation://docs/guide' }),
+			]);
+			expect(names(tools.result?.tools, 'name')).toEqual(['code_intel']);
+			expect(guide.error).toBeUndefined();
+		});
+
+		it('should send a public one-hour cache hint where the protocol has one', async () => {
+			await connect(true);
+			const uri = 'skill://impact-analysis/SKILL.md';
+			const results = await Promise.all([
+				request('skills/list'),
+				request('skills/get', { uri }),
+				request('resources/read', { uri }),
+			]);
+			const hint = modern ? { ttlMs: 3_600_000, cacheScope: 'public' } : {};
+			for (const { result } of results) {
+				const { ttlMs, cacheScope } = result ?? {};
+				expect({ ttlMs, cacheScope }).toEqual(hint);
+			}
 		});
 	});
 });

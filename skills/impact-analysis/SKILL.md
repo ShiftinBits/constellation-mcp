@@ -1,0 +1,118 @@
+---
+name: impact-analysis
+description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Lists every caller and dependent to update, including ones a text search misses, with the change's risk and public API exposure. Also use when the user asks "what would break if...", "what uses X" or "is X safe to remove". Skip it for purely additive changes.
+---
+
+# Impact Analysis
+
+Use the `code_intel` tool to see what a code change affects before making it: the files and dependents involved, public API exposure and risk level.
+
+## When to run
+
+Run it when any of these apply:
+
+- You are about to rename, move, delete or significantly modify a symbol
+- You are about to change a function signature, class shape or exported interface
+- You are considering removing code that looks unused
+- You are planning a multi-file refactor and need a safe order
+- The user asks "what uses X?", "what would break?" or "is X safe to remove?"
+
+Skip it when the change only adds code: a new file or function that leaves existing exports alone.
+
+## Run the analysis
+
+Call the `code_intel` tool with this code:
+
+```javascript
+const symbolName = "TargetSymbol";
+const filePath = "src/path/to/file.ts"; // "" if unknown
+
+let target = { symbolName, filePath };
+if (!filePath) {
+  // A name alone is not enough: find the one symbol it refers to
+  const { symbols } = await api.searchSymbols({ query: symbolName });
+  const exact = symbols.filter((s) => s.name === symbolName);
+  if (exact.length !== 1) {
+    const candidates = exact.length ? exact : symbols;
+    return { candidates: candidates.map(({ name, kind, filePath, line }) => ({ name, kind, filePath, line })) };
+  }
+  target = { symbolId: exact[0].id };
+}
+return await api.impactAnalysis({ ...target, depth: 3, excludeTests: false });
+```
+
+If it returns `candidates`, there was no single exact match. Pick the right one, or ask the user, and run it again with that candidate's `name` and `filePath`. An empty list means nothing in the index matches.
+
+Keep `excludeTests: false`. Test files are left out by default, which makes the test counts read 0.
+
+## Go wider
+
+For a large refactor or a whole-file change, map the file as well:
+
+```javascript
+const filePath = "src/path/to/file.ts";
+const [dependencies, dependents] = await Promise.all([
+  api.getDependencies({ filePath, depth: 2 }),
+  api.getDependents({ filePath, depth: 2, includeSymbols: true }),
+]);
+return { dependencies, dependents };
+```
+
+Before deleting code that looks unused, confirm that nothing refers to it:
+
+```javascript
+return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
+```
+
+## Read the result
+
+The tool puts what the code returned under `result`. Start with the risk level, then check the rest:
+
+| Signal              | Field in `result`                                         | What it tells you                   |
+| ------------------- | --------------------------------------------------------- | ----------------------------------- |
+| Risk level          | `breakingChangeRisk.riskLevel`                            | `low`, `medium`, `high`, `critical` |
+| Risk factors        | `breakingChangeRisk.factors[]`                            | Why the risk is at that level       |
+| Recommendations     | `breakingChangeRisk.recommendations[]`                    | Suggested ways to lower it          |
+| Affected files      | `summary.impactedFileCount`                               | How far the change reaches          |
+| Direct dependents   | `directDependents[]`, `summary.directDependentCount`      | Where to look first                 |
+| Public API exposure | `symbol.isExported`                                       | Outside consumers may break         |
+| Test exposure       | `summary.testFileCount` and `summary.productionFileCount` | Whether tests would catch a mistake |
+
+A dependent whose `resolvedBy` is `name` or `exported-anywhere` was matched by name only. Confirm it with a text search before you rely on it.
+
+As a rule of thumb:
+
+- **Low**: fewer than 5 files, internal only, tests among the dependents. Go ahead.
+- **Medium**: 5 to 15 files, or some public surface. Review the dependents before changing anything.
+- **High**: more than 15 files, exported API, or no affected test files. Update every dependent in the same change and suggest tests.
+- **Critical**: core infrastructure, security-related code or a hub module. Update every dependent in the same change and suggest a staged migration.
+
+## Report
+
+1. **Symbol**: name, kind and location
+2. **Risk**: the level and a one-sentence reason
+3. **Scope**: affected files, direct dependents, and whether the symbol is exported
+4. **Dependents**: the first 5 to 10 direct dependents
+5. **Tests**: affected test files against production files
+6. **Next step**: one concrete action, such as proceed, review the listed files, split the change or add tests first
+
+For high or critical risk, lead with the warning and suggest a safer order of changes.
+
+## After the analysis
+
+The analysis informs the change; it does not replace it. If the user already asked for the change, don't stop to ask for confirmation: use the dependents as the list of places to update, make the change, and give the report with the result. Stop after the report only when the user asked for an assessment.
+
+## If the call fails
+
+| Failure                             | What to do                                                                                                        |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The tool can't be called            | Search for the symbol as text and say the result is incomplete, because it misses indirect and dynamic references |
+| `AUTH_ERROR`, `PROJECT_NOT_INDEXED` | Mention the error briefly, suggest the `constellation-status` skill, then fall back to a text search              |
+| `SYMBOL_NOT_FOUND`                  | The symbol may be renamed, deleted or misspelled. Check the file path, or search with a shorter name              |
+
+A partial assessment from a text search is better than none.
+
+## Related skills
+
+- For one file's imports and dependents, use the `dependency-analysis` skill.
+- To look for unused exports, use the `dead-code` skill.

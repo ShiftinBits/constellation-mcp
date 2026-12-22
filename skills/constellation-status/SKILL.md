@@ -1,0 +1,53 @@
+---
+name: constellation-status
+description: Use to check whether Constellation is working, covering the connection, access key, project access and index. Triggers include "is Constellation working", "check Constellation status", "run a health check" and "is the project indexed". Also use it first when troubleshooting.
+---
+
+# Constellation Status
+
+Check Constellation with the `code_intel` tool. The quick check covers the connection and access. The full check also covers the index.
+
+## Quick check
+
+Call the `code_intel` tool with this code:
+
+```javascript
+return await api.ping();
+```
+
+If `result.pong` is `true`, the server is running, the access key was accepted and the project is accessible. This says nothing about the index.
+
+## Full check
+
+Call the `code_intel` tool with this code:
+
+```javascript
+await api.ping(); // fails with a clear error code if access is the problem
+return await api.getCapabilities();
+```
+
+Read these fields from `result`:
+
+- `isIndexed`: whether the branch has an index. If it is `false`, `limitations` says why
+- `fileCount`, `symbolCount` and `supportedLanguages`: what the index holds
+- `indexedBranch` and `lastIndexedAt`: which branch it covers and how old it is
+- `partialIndex`: present only when the last index skipped some work, so results may be incomplete
+
+## Report
+
+Give one line each for the server, API, access and index, then the next step if something is wrong:
+
+| Outcome                                                | Server      | API         | Access          | Index                                 | Next step                                                                                    |
+| ------------------------------------------------------ | ----------- | ----------- | --------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `isIndexed` is `true`                                  | OK          | OK          | OK              | OK, with files, symbols and languages | None. If `partialIndex` is present, warn that results may be incomplete                      |
+| `isIndexed` is `false`                                 | OK          | OK          | OK              | Not indexed                           | Run `constellation index`                                                                    |
+| `pong` is `true` (quick check)                         | OK          | OK          | OK              | Not checked                           | Run the full check to see the index                                                          |
+| `AUTH_ERROR`                                           | OK          | OK          | Key rejected    | Not checked                           | Run `constellation auth`, then restart the MCP server                                        |
+| `EXECUTION_ERROR` with "Configuration not initialized" | OK          | Not checked | No key          | Not checked                           | Run `constellation auth`, then restart the MCP server                                        |
+| `AUTHZ_ERROR`                                          | OK          | OK          | Denied          | Not checked                           | Check in the Constellation web app that the project is active and the key has access to it   |
+| `PROJECT_NOT_INDEXED`                                  | OK          | OK          | Unknown project | Not checked                           | Check `projectId` in `constellation.json` and that the key belongs to the right organization |
+| `API_UNREACHABLE`                                      | OK          | Unreachable | Not checked     | Not checked                           | Check the network, and `apiUrl` in `constellation.json`                                      |
+| Any other code                                         | OK          | Not checked | Not checked     | Not checked                           | Give `error.message` and the first useful step in `error.guidance`                           |
+| The tool can't be called                               | Unreachable | Not checked | Not checked     | Not checked                           | Restart the MCP server                                                                       |
+
+Keep the report brief. For the details of any error, use the `constellation-troubleshooting` skill.

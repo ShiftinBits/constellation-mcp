@@ -1,0 +1,90 @@
+---
+name: constellation-troubleshooting
+description: Use when Constellation reports an error or isn't working, including connection failures, sign-in and access key problems, indexing problems, an MCP server that won't start, or any Constellation error code such as AUTH_ERROR, PROJECT_NOT_INDEXED or API_UNREACHABLE. Not for bugs in the user's own code.
+---
+
+# Constellation Troubleshooting
+
+Find the cause, fix it, then check again. While Constellation is unavailable, carry on with text search and say that results may be incomplete.
+
+## Find the cause
+
+If the `code_intel` tool can't be called at all, go to "The MCP server won't start". Otherwise read `error.code` in its response:
+
+| Code                                     | Go to                       |
+| ---------------------------------------- | --------------------------- |
+| `AUTH_ERROR`, `AUTHZ_ERROR`              | Access key and permissions  |
+| `NOT_CONFIGURED`, `CWD_NOT_INDEXED`      | Project configuration       |
+| `PROJECT_NOT_INDEXED`                    | Project and index           |
+| `API_UNREACHABLE`, `SERVICE_UNAVAILABLE` | Connection                  |
+| `SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`     | Nothing found               |
+| Anything else                            | `references/error-codes.md` |
+
+`error.guidance` lists the next steps for that error. If the cause still isn't clear, run the full check in the `constellation-status` skill.
+
+## First-time setup
+
+If Constellation has never been set up here, use the `constellation-get-started` skill instead.
+
+## The MCP server won't start
+
+**Symptom:** the `code_intel` tool is missing, or every call fails without an error code.
+
+1. Restart the MCP server. Its connection is made at startup.
+2. Check that the server can run. This should print `[CONSTELLATION] Listening on stdio` and exit:
+
+   ```bash
+   npx -y @constellationdev/mcp@latest < /dev/null
+   ```
+
+3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest` and passes `CONSTELLATION_ACCESS_KEY`.
+
+## Access key and permissions
+
+**`AUTH_ERROR`:** the access key was rejected. `error.guidance[0]` says whether the server sees a key and whether it looks valid.
+
+1. Run `constellation auth`.
+2. Restart the MCP server so it picks up the new key.
+3. If the key has expired or been revoked, create a new one in the Constellation web app.
+
+**No key at all:** this appears as `EXECUTION_ERROR` with the message "Configuration not initialized". The fix is the same.
+
+**`AUTHZ_ERROR`:** the key is valid, but it can't be used for this project. In the Constellation web app, check that the project is active and that the key has access to it.
+
+Never print the key or paste it into a chat, a file or a commit.
+
+## Project configuration
+
+**`CWD_NOT_INDEXED`:** `cwd` points to a repository without a `constellation.json`, often the root of a workspace that holds several projects. Call the `code_intel` tool again with `cwd` set to one of the folders in `error.context.candidates`. If there are none, run `constellation init` in the project.
+
+**`NOT_CONFIGURED`:** `cwd` doesn't exist, isn't in a git repository, or its `constellation.json` can't be read. `error.message` says which. Pass the absolute path of the project as `cwd`, or run `constellation init` to recreate the file.
+
+## Project and index
+
+**`PROJECT_NOT_INDEXED`:** Constellation has no such project for this key.
+
+1. Check that `projectId` in `constellation.json` matches a project in the Constellation web app, in the organization that owns the key.
+2. Run `constellation index` in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
+
+**Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Run `constellation index` on that branch.
+
+**Out-of-date results:** compare `asOfCommit` in the response with the current commit, then run `constellation index`. If results still look wrong, rebuild with `constellation index --full`.
+
+## Connection
+
+1. Check the network connection, and any proxy or firewall.
+2. Check the service status at https://status.constellationdev.io/.
+3. If the project sets `apiUrl` in `constellation.json`, or `CONSTELLATION_API_URL` is set, check that the address is right.
+
+## Nothing found
+
+`SYMBOL_NOT_FOUND` and `FILE_NOT_FOUND` usually mean the item isn't in the index, not that something is broken.
+
+1. Search with a shorter or partial name.
+2. Check the spelling, and use a path relative to the project root.
+3. Check that the file's extension is listed under `languages` in `constellation.json`.
+4. If the code is new, run `constellation index`.
+
+## All error codes
+
+See `references/error-codes.md`.

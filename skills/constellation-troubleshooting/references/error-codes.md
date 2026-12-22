@@ -1,0 +1,74 @@
+# Constellation Error Codes
+
+Every code the `code_intel` tool can return in `error.code`.
+
+## Access
+
+| Code           | Cause                                                               | Fix                                                                          |
+| -------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `AUTH_ERROR`   | The access key was rejected                                         | Run `constellation auth`, then restart the MCP server                        |
+| `AUTHZ_ERROR`  | The key is valid but can't be used here, or the project is inactive | Check the project's status and the key's access in the Constellation web app |
+| `AUTH_EXPIRED` | Reserved. An expired key is reported as `AUTH_ERROR` today          | Run `constellation auth`                                                     |
+
+## Configuration
+
+| Code              | Cause                                                                                   | Fix                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `NOT_CONFIGURED`  | `cwd` doesn't exist or isn't in a git repository, or `constellation.json` can't be read | Pass the project's absolute path as `cwd`, or run `constellation init`                   |
+| `CWD_NOT_INDEXED` | `cwd` is in a repository without a `constellation.json`                                 | Use a folder from `error.context.candidates` as `cwd`, or run `constellation init` there |
+| `API_UNREACHABLE` | Network failure, or the wrong API address                                               | Check the network, `apiUrl` in `constellation.json` and `CONSTELLATION_API_URL`          |
+
+## Project
+
+| Code                  | Cause                                                                                                             | Fix                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `PROJECT_NOT_INDEXED` | Constellation has no such project for this key: wrong `projectId`, wrong organization or never created            | Check `projectId` and the key's organization, then run `constellation index` |
+| `BRANCH_NOT_FOUND`    | Reserved. A branch without an index returns empty results with `resultContext.reason` set to `branch_not_indexed` | Run `constellation index` on the branch                                      |
+| `STALE_INDEX`         | Reserved. Compare `asOfCommit` in the response with the current commit instead                                    | Run `constellation index`                                                    |
+
+## Query
+
+| Code                   | Cause                                                                 | Fix                                                                            |
+| ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `SYMBOL_NOT_FOUND`     | The symbol is misspelled, deleted or not in the index                 | Search with a shorter name with `api.searchSymbols()`, or index again          |
+| `FILE_NOT_FOUND`       | The path is wrong, or the file is not in the index                    | Use a path relative to the project root, or index again                        |
+| `TOOL_NOT_FOUND`       | The API doesn't offer this method                                     | See `api.listMethods()`. Update the MCP server if the method should exist      |
+| `VALIDATION_ERROR`     | A parameter is missing or invalid, or the code is too large           | See `api.help("methodName")`. `limit` can't be over 100                        |
+| `UNSUPPORTED_LANGUAGE` | The file's extension is not under `languages` in `constellation.json` | Query a file with a configured extension, or add the extension and index again |
+
+## Execution
+
+| Code                      | Cause                                                            | Fix                                                                                |
+| ------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `EXECUTION_ERROR`         | The code threw an error. Also reported when no access key is set | Read `error.message`. Use `await` on every `api` call, or run `constellation auth` |
+| `EXECUTION_TIMEOUT`       | The code or a query took too long                                | Lower `depth` or `limit`, or pass a longer `timeout` (up to 60000 ms)              |
+| `MEMORY_EXCEEDED`         | The code held too much data                                      | Lower `limit`, and keep only the fields you need                                   |
+| `API_CALL_LIMIT_EXCEEDED` | The code made more than 50 `api` calls                           | Use one broader query instead of a loop, or split the work over several runs       |
+
+## Service
+
+| Code                  | Cause                           | Fix                                                       |
+| --------------------- | ------------------------------- | --------------------------------------------------------- |
+| `RATE_LIMITED`        | Too many requests               | Wait, then retry with fewer calls                         |
+| `SERVICE_UNAVAILABLE` | The service is temporarily down | Wait and retry. Check https://status.constellationdev.io/ |
+| `INTERNAL_ERROR`      | An unexpected failure           | Retry, and report it to support if it continues           |
+
+## Shape of an error
+
+```typescript
+interface ErrorResponse {
+  success: false;
+  error: {
+    code: string; // one of the codes above
+    type: string; // error class, such as "AuthenticationError"
+    message: string;
+    recoverable: boolean; // true when the user or a retry can fix it
+    guidance: string[]; // next steps, most useful first
+    context?: { projectId?: string; branchName?: string; gitRoot?: string; candidates?: string[] };
+    docs?: string; // documentation link
+    suggestedCode?: string; // code to try next
+    alternativeApproach?: { tool: string; description: string };
+  };
+  formattedMessage: string;
+}
+```

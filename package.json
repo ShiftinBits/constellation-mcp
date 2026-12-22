@@ -10,7 +10,8 @@
 		"mcp-constellation": "dist/index.js"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"skills"
 	],
 	"homepage": "https://constellationdev.io",
 	"bugs": "https://github.com/ShiftinBits/constellation-mcp/issues",

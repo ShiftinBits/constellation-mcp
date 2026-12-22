@@ -1,0 +1,47 @@
+---
+name: dead-code
+description: Use to find dead code, unused or orphaned exports, and functions, classes, types or variables that nothing refers to, before a cleanup. Triggers include "find dead code", "what code is never used" and "find unused functions". Not for searching literal text.
+---
+
+# Dead Code
+
+Find exported code that nothing in the codebase imports or uses, with the `code_intel` tool.
+
+## Find unused exports
+
+To check one kind of symbol, set `kind` to `function`, `class`, `type`, `interface` or `variable`. Leave it empty to check them all. Call the `code_intel` tool with this code:
+
+```javascript
+const kind = "";
+return await api.findOrphanedCode({ ...(kind ? { filterByKind: [kind] } : {}), limit: 100 });
+```
+
+The result is one page of up to 100 symbols. `summary.totalOrphanedSymbols` is the full count. When `pagination.hasMore` is true, call again with `offset` set to `pagination.nextOffset`, or say that the list is partial.
+
+## Report
+
+1. **Summary**: the total number of unused exports, broken down by kind
+2. **Files**: group `orphanedSymbols` by `filePath`, with the files that have the most first (up to 20)
+3. **Symbols**: for each file, the name, kind, `reason` and `confidence` of each symbol. There is no start line; `lineEnd` is present when known
+4. **Whole files**: anything in `orphanedFiles`, which nothing imports
+
+Then add this advice:
+
+- Review each one before removing it. Entry points, dynamic imports and exports meant for other projects can look unused.
+- Start with files that have several unused exports.
+
+If both lists are empty, check `resultContext.reason` in the tool's response. `no_matches` means there are no unused exports. `branch_not_indexed` means the branch has no index yet, so nothing was checked.
+
+## Confirm before deleting
+
+Check each symbol you plan to delete:
+
+```javascript
+return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
+```
+
+`summary.totalUsages` should be 0. For the wider effect of a removal, use the `impact-analysis` skill.
+
+## If the call fails
+
+Report `error.code`, `error.message` and the first useful step in `error.guidance`. For anything unclear, use the `constellation-troubleshooting` skill.
