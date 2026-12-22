@@ -19,6 +19,7 @@ import {
 } from '../../../src/config/config-cache.js';
 import { ConstellationConfig } from '../../../src/config/config.js';
 import { FileUtils } from '../../../src/utils/file.utils.js';
+import { createTempHome } from '../../helpers/access-key.js';
 
 // Mock FileUtils
 jest.mock('../../../src/utils/file.utils.js', () => ({
@@ -583,6 +584,7 @@ describe('ConfigCache', () => {
 
 		it('should warn when API key is not set', async () => {
 			delete process.env.CONSTELLATION_ACCESS_KEY;
+			const home = createTempHome();
 
 			const mockConfig = {
 				projectId: 'test-project',
@@ -603,8 +605,9 @@ describe('ConfigCache', () => {
 
 			expect(result.apiKey).toBe('');
 			expect(consoleWarnSpy).toHaveBeenCalledWith(
-				expect.stringContaining('CONSTELLATION_ACCESS_KEY not set'),
+				expect.stringContaining('CONSTELLATION_ACCESS_KEY is not set'),
 			);
+			home.remove();
 		});
 	});
 

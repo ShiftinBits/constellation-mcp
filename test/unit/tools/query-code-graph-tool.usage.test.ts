@@ -20,7 +20,10 @@ import {
 	jest,
 } from '@jest/globals';
 import { CodeModeRuntime } from '../../../src/code-mode/runtime.js';
-import type { ConfigContext } from '../../../src/config/config-cache.js';
+import {
+	configCache,
+	type ConfigContext,
+} from '../../../src/config/config-cache.js';
 import { ConstellationConfig } from '../../../src/config/config.js';
 import { registerQueryCodeGraphTool } from '../../../src/tools/query-code-graph-tool.js';
 
@@ -39,6 +42,7 @@ const mockConfigContext: ConfigContext = {
 	projectId: 'proj:0123456789abcdef0123456789abcdef',
 	branchName: 'test-branch',
 	apiKey: 'test-key',
+	apiKeySource: 'env',
 	configLoaded: true,
 	gitRoot: '/test/project',
 };
@@ -64,6 +68,10 @@ jest.mock('../../../src/config/config-cache.js', () => ({
 
 const MockedRuntime = CodeModeRuntime as jest.MockedClass<
 	typeof CodeModeRuntime
+>;
+
+const getConfigForPath = configCache.getConfigForPath as jest.MockedFunction<
+	typeof configCache.getConfigForPath
 >;
 
 describe('code_intel — usage telemetry wiring', () => {
@@ -302,6 +310,26 @@ describe('code_intel — usage telemetry wiring', () => {
 		await flushMicrotasks();
 
 		expect(result.structuredContent).toHaveProperty('hookSpecificOutput');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('should NOT post a file key to a USAGE_ENDPOINT_URL on another host', async () => {
+		process.env.USAGE_ENDPOINT_URL = 'http://override.local/u';
+		getConfigForPath.mockResolvedValueOnce({
+			...mockConfigContext,
+			apiKeySource: 'file',
+		});
+		mockRuntime.execute.mockResolvedValue({
+			success: true,
+			result: { ok: 1 },
+			executionTime: 50,
+			invocations: ['ping'],
+		} as never);
+
+		const result = await registeredHandler({ code: 'x', cwd: '/test/project' });
+		await flushMicrotasks();
+
+		expect(result.isError).toBeUndefined();
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 

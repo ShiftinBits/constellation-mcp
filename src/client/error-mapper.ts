@@ -73,7 +73,7 @@ function formatAuthenticationError(): string {
 
 	return `Authentication Failed
 
-The Constellation API rejected your access key.
+The Constellation API rejected your access key, or no usable key was found.
 
 **How to fix this:**
 

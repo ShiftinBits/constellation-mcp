@@ -167,7 +167,7 @@ describe('CodeModeSandbox', () => {
 		it('should throw error if configContext is missing apiKey', () => {
 			const badConfig = { ...mockConfigContext, apiKey: '' };
 			expect(() => new CodeModeSandbox({ configContext: badConfig })).toThrow(
-				'Configuration not initialized',
+				AuthenticationError,
 			);
 		});
 	});

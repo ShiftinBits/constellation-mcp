@@ -9,12 +9,13 @@ import {
 	ApiCallLimitError,
 	MemoryExceededError,
 } from '../code-mode/sandbox.js';
+import { describeAccessKey, resolveAccessKey } from '../config/access-key.js';
 import {
 	configCache,
 	ConfigCacheError,
 	type ConfigContext,
 } from '../config/config-cache.js';
-import { DOCS_URLS } from '../constants/urls.js';
+import { DEFAULT_API_URL, DOCS_URLS } from '../constants/urls.js';
 import { ErrorCode, type McpErrorResponse } from '../types/mcp-errors.js';
 import {
 	AuthenticationError,
@@ -51,20 +52,14 @@ function hasApiKeyConfigured(): boolean {
 }
 
 /**
- * Inspect the CONSTELLATION_ACCESS_KEY env var and return a single-line
- * diagnostic string describing whether it is missing, malformed, or
- * present. Surfaced on AUTH_ERROR so the calling LLM can distinguish
- * "no key set" from "key set but rejected by the API".
+ * Single-line diagnostic naming the access key source, or why there is no
+ * usable key. Surfaced on AUTH_ERROR and NOT_CONFIGURED so the calling LLM can
+ * distinguish "no key set" from "key set but rejected by the API".
  */
-function inspectAccessKeyEnv(): string {
-	const key = process.env.CONSTELLATION_ACCESS_KEY;
-	if (!key) {
-		return '[MISSING] CONSTELLATION_ACCESS_KEY is not set or is empty';
-	}
-	if (!key.startsWith('ak:')) {
-		return "[INVALID] CONSTELLATION_ACCESS_KEY does not start with 'ak:'";
-	}
-	return `[OK] CONSTELLATION_ACCESS_KEY ends in ${key.slice(-4)}`;
+function inspectAccessKey(context: ConfigContext | null): string {
+	return describeAccessKey(
+		resolveAccessKey(context?.config?.apiUrl ?? DEFAULT_API_URL),
+	);
 }
 
 /**
@@ -143,7 +138,10 @@ export function createStructuredError(
 				type: 'ConfigCacheError',
 				message: `[${error.code}] ${error.message}`,
 				recoverable: true,
-				guidance: error.guidance,
+				guidance: [
+					...error.guidance,
+					`Access key check: ${inspectAccessKey(context)}`,
+				],
 				context: baseContext,
 				docs: DOCS_URLS.setup,
 			},
@@ -153,7 +151,7 @@ export function createStructuredError(
 
 	// Authentication Error (401)
 	if (error instanceof AuthenticationError) {
-		const envDiagnostic = inspectAccessKeyEnv();
+		const keyDiagnostic = inspectAccessKey(context);
 		return {
 			success: false,
 			error: {
@@ -162,7 +160,7 @@ export function createStructuredError(
 				message: 'Authentication failed - invalid or missing access key',
 				recoverable: true,
 				guidance: [
-					`CONSTELLATION_ACCESS_KEY env var verification: ${envDiagnostic}`,
+					`Access key check: ${keyDiagnostic}`,
 					'Run: constellation auth',
 					'Check that your access key has not expired',
 				],
@@ -173,7 +171,7 @@ export function createStructuredError(
 				error,
 				apiMethod || 'unknown',
 				baseContext,
-			)}\n\nCONSTELLATION_ACCESS_KEY check — ${envDiagnostic}`,
+			)}\n\nAccess key check: ${keyDiagnostic}`,
 		};
 	}
 
@@ -211,6 +209,7 @@ export function createStructuredError(
 					'Provide the required `cwd` parameter with the absolute path to the project directory (e.g., cwd: "/path/to/project")',
 					'Verify the project has a constellation.json file at the git root',
 					'If no constellation.json exists, run: constellation init && constellation auth && constellation index',
+					`Access key check: ${inspectAccessKey(context)}`,
 				],
 				context: baseContext,
 				docs: DOCS_URLS.setup,

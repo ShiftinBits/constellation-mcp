@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from '@jest/globals';
 import {
 	AuthenticationError,
 	AuthorizationError,
@@ -13,7 +20,14 @@ import {
 	ApiCallLimitError,
 	MemoryExceededError,
 } from '../../../src/code-mode/sandbox.js';
+import { ConfigCacheError } from '../../../src/config/config-cache.js';
 import { ErrorCode } from '../../../src/types/mcp-errors.js';
+import {
+	createTempHome,
+	DUMMY_ENV_KEY,
+	DUMMY_FILE_KEY,
+	type TempHome,
+} from '../../helpers/access-key.js';
 
 // Mock config cache - include apiKey to simulate authenticated state
 jest.mock('../../../src/config/config-cache.js', () => ({
@@ -95,6 +109,78 @@ describe('createStructuredError', () => {
 			expect(result.formattedMessage).toBeDefined();
 			expect(result.formattedMessage.length).toBeGreaterThan(0);
 		});
+	});
+
+	describe('access key diagnostics', () => {
+		const originalEnv = process.env;
+		let home: TempHome;
+
+		beforeEach(() => {
+			process.env = {
+				...originalEnv,
+				CONSTELLATION_API_URL: 'https://api.test.com',
+			};
+			delete process.env.CONSTELLATION_ACCESS_KEY;
+			home = createTempHome();
+		});
+
+		afterEach(() => {
+			home.remove();
+			process.env = originalEnv;
+		});
+
+		const errors = [
+			['AUTH_ERROR', new AuthenticationError('rejected')],
+			['NOT_CONFIGURED', new ConfigurationError('no config')],
+			[
+				'NOT_CONFIGURED',
+				new ConfigCacheError('not a repo', 'NOT_GIT_REPO', ['git init']),
+			],
+		] as const;
+
+		it.each(errors)(
+			'should name the key file and only its last four characters on %s',
+			(code, error) => {
+				home.writeKeyFile();
+
+				const result = createStructuredError(error);
+
+				const text = JSON.stringify(result);
+				expect(result.error.code).toBe(code);
+				expect(text).toContain('Access key file');
+				expect(text).toContain(`ends in ${DUMMY_FILE_KEY.slice(-4)}`);
+				expect(text).not.toContain(DUMMY_FILE_KEY.slice(-5));
+			},
+		);
+
+		it.each(errors)(
+			'should name the environment variable when it holds the key on %s',
+			(_code, error) => {
+				process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
+				home.writeKeyFile();
+
+				const text = JSON.stringify(createStructuredError(error));
+
+				expect(text).toContain(
+					`CONSTELLATION_ACCESS_KEY ends in ${DUMMY_ENV_KEY.slice(-4)}`,
+				);
+				expect(text).not.toContain(DUMMY_ENV_KEY.slice(-5));
+				expect(text).not.toContain('Access key file');
+			},
+		);
+
+		it.each(errors)(
+			'should say why the file was refused and what to run on %s',
+			(_code, error) => {
+				home.writeKeyFile('{ "accessKey": "do-not-echo" ');
+
+				const text = JSON.stringify(createStructuredError(error));
+
+				expect(text).toContain('it is not valid JSON');
+				expect(text).toContain('Run: constellation auth');
+				expect(text).not.toContain('do-not-echo');
+			},
+		);
 	});
 
 	describe('AuthorizationError', () => {

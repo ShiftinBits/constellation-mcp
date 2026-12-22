@@ -1,7 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { createRequire } from 'module';
+import { describeAccessKey, resolveAccessKey } from './config/access-key.js';
 import { configCache } from './config/config-cache.js';
+import { DEFAULT_API_URL } from './constants/urls.js';
 import { buildServer } from './server.js';
 
 const require = createRequire(import.meta.url);
@@ -14,9 +16,6 @@ async function startServer() {
 	try {
 		console.error('[CONSTELLATION] Starting server...');
 		console.error('[CONSTELLATION] Environment check:');
-		console.error(
-			`  CONSTELLATION_ACCESS_KEY: ${process.env.CONSTELLATION_ACCESS_KEY ? '***SET***' : 'NOT SET'}`,
-		);
 		console.error(`  Working directory: ${process.cwd()}`);
 
 		// Initialize configuration cache with default from startup directory
@@ -25,6 +24,10 @@ async function startServer() {
 
 		// Report configuration status
 		const defaultConfig = configCache.getDefaultConfig();
+		const apiUrl = defaultConfig?.config.apiUrl ?? DEFAULT_API_URL;
+		console.error(
+			`[CONSTELLATION] Access key check: ${describeAccessKey(resolveAccessKey(apiUrl))}`,
+		);
 		if (defaultConfig) {
 			if (defaultConfig.initializationError) {
 				console.error(

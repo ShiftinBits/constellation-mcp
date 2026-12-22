@@ -63,10 +63,11 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 
 ## Configuration
 
-**Priority**: env vars → `constellation.json` (at git root) → defaults. `CONSTELLATION_ACCESS_KEY` is required. Server starts without config — tools return setup instructions.
+**Priority**: env vars → `constellation.json` (at git root) → defaults. An access key is required (see below). Server starts without config — tools return setup instructions.
 
 | Env Variable                      | Purpose                                                                                        |
 | --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `CONSTELLATION_ACCESS_KEY`        | Access key; wins over the key file                                                             |
 | `CONSTELLATION_API_URL`           | Override API endpoint                                                                          |
 | `CONSTELLATION_SANDBOX_ISOLATION` | `convenience` (default) or `hardened`                                                          |
 | `CONSTELLATION_AUDIT_LOG`         | `true` enables JSON audit trail on stderr                                                      |
@@ -74,6 +75,14 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 | `USAGE_ENDPOINT_URL`              | Override usage receiver (default `${CONSTELLATION_API_URL}/intel/v1/usage`)                    |
 | `CONSTELLATION_INCLUDE_SNIPPETS`  | `false` disables `sourceSnippet` enrichment (`code-mode/source-enrichment.ts`)                 |
 | `DEBUG`                           | Verbose logging                                                                                |
+
+**Access key** (`config/access-key.ts`, the only reader): `resolveAccessKey(apiUrl)` returns the key and its source (`env`, `file` or `none`, with a reason when the file was refused).
+
+- **Order**: a non-empty `CONSTELLATION_ACCESS_KEY` always wins, even if invalid. When it is missing, empty or an unexpanded `${...}` placeholder, the file `~/.constellation/credentials.json` (written by `constellation auth`) is used: `{ "version": 1, "accessKey": "ak:<32 hex>" }`.
+- **Refused files**: a symlink or non-regular file, over 4 KB, malformed, another `version`, or (macOS, Linux) owned by another user or accessible to group or others. A refusal counts as no key.
+- **Address rule**: a key from the file is only sent to the default API address or the one in `CONSTELLATION_API_URL`, usage events included (`acceptsFileKey`). A project can name any host in `constellation.json`, so a custom `apiUrl` there needs the key in the environment. Any new request that carries the key must keep this rule.
+- **Refresh**: resolved once per `code_intel` call, outside `ConfigCache`, so a file created after startup needs no restart.
+- **Errors**: print a key only through `describeAccessKey` (source, refusal reason, last four characters). A missing key is `AUTH_ERROR`. Source snippets never include the key file.
 
 **Testing against local Core**: the workspace `.mcp.json` registers `local-constellation` — `node constellation-mcp/dist/index.js` (this repo's build, so `npm run build` and restart Claude Code after MCP changes), env from `LOCAL_CONSTELLATION_*`, nginx `:4080` — for validating Core and MCP changes; the plugin `constellation` server stays on the hosted API. Outside Claude Code: `CONSTELLATION_API_URL=$LOCAL_CONSTELLATION_API_URL CONSTELLATION_ACCESS_KEY=$LOCAL_CONSTELLATION_ACCESS_KEY npm run inspector`. Env override only swaps the API URL; `projectId` still comes from each repo's `constellation.json`, and the local graph is indexed for core only.
 

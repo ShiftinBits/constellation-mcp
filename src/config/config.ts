@@ -3,6 +3,8 @@
  * Handles loading and validation of constellation.json files.
  */
 
+import { DEFAULT_API_URL } from '../constants/urls.js';
+
 /**
  * Supported programming languages for parsing.
  */
@@ -142,7 +144,7 @@ export class ConstellationConfig implements IConstellationConfig {
 	 */
 	static createDefault(): ConstellationConfig {
 		return new ConstellationConfig(
-			'https://api.constellationdev.io',
+			DEFAULT_API_URL,
 			'main',
 			{
 				typescript: {
