@@ -70,7 +70,7 @@ Before deleting code that looks unused, confirm that nothing refers to it:
 return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
 ```
 
-`summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type. For an interface or type, the analysis above must also show a `summary.directDependentCount` of 0.
+`summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type. For an interface or type, check `directDependents` in the analysis above as well: no entry should have a `relationshipType` other than `IMPORTS`. An `IMPORTS` entry only shows that a file imports the symbol's file. Before deleting, search those files for the symbol's name, because an unused import or a re-export would break.
 
 ## Read the result
 

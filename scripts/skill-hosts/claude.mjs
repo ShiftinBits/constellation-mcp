@@ -457,7 +457,7 @@ Ask the user, and wait for the answer, before you:
 
 - install the CLI globally
 - commit \`constellation.json\`. Say which branch is checked out
-- run \`constellation index\` for the first time. Say that it uploads the structure of the code, such as file paths, symbol names and how they connect, and never the source code`,
+- run \`constellation index\` for the first time. Say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.
 
 1. Restart Claude Code. MCP connections are made at startup.

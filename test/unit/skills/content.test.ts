@@ -25,6 +25,9 @@ const FILES = fs
 	.filter((file) => file.endsWith('.md'))
 	.sort();
 
+const TROUBLESHOOTING = 'constellation-troubleshooting/SKILL.md';
+const ERROR_CODES = 'constellation-troubleshooting/references/error-codes.md';
+
 /** The fenced JavaScript blocks of a skill. */
 const snippets = (text: string) =>
 	[...text.matchAll(/^```javascript\n(.*?)^```$/gms)].map((match) => match[1]);
@@ -169,11 +172,19 @@ function paramsSchema(tool: string) {
 /** Names in the skills that look like a result field but are something else. */
 const OTHER_NAMES = new Set([
 	...['result', 'asOfCommit', 'true', 'false'], // the tool's response
-	...['cwd', 'offset'], // parameters
-	...['apiUrl', 'projectId', 'constellation.json'], // project configuration
+	...['cwd', 'offset', 'limit', 'depth', 'timeout'], // parameters
+	...['apiUrl', 'projectId', 'languages', 'constellation.json'], // project configuration
 	...['class', 'function', 'interface', 'type', 'variable'], // symbol kinds
 	...['low', 'medium', 'high', 'critical'], // risk levels
+	'IMPORTS', // relationship type
 	...['const', 'constellation', 'impactGate'], // CLI and plugin
+	...['api', 'await'], // code
+]);
+
+/** The fields outside `result` that the skills may name. */
+const RESPONSE_PATHS = new Set([
+	...['error.code', 'error.message', 'error.guidance'],
+	...['error.context.candidates', 'resultContext.reason'],
 ]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -212,9 +223,14 @@ async function unknownFields(text: string) {
 
 	const prose = text.replace(/^\s*```.*?^\s*```$/gms, '');
 	const isOther = (name: string) =>
-		OTHER_NAMES.has(name) || /^(error|resultContext)\./.test(name);
-	const named = [...prose.matchAll(/`([a-z][a-z0-9.]*)(?:\[\])?`/gi)]
-		.map(([, name]) => name.replace(/^result\./, ''))
+		OTHER_NAMES.has(name) || RESPONSE_PATHS.has(name);
+	const named = [...prose.matchAll(/`([a-z](?:[a-z0-9.]|\[\d*\])*)`/gi)]
+		.map(([, name]) =>
+			name
+				.replace(/^result\./, '')
+				.replace(/\[\d*\]$/, '')
+				.replace(/\[\d*\]/g, '.0'),
+		)
 		.filter((name) => !isOther(name))
 		.filter((name) => {
 			const exists = name.includes('.') ? hasPath : hasField;
@@ -247,23 +263,27 @@ describe('shared skills', () => {
 	});
 
 	it.each([
-		...FILES.filter((file) => snippets(read(file)).length > 0).map(
-			(file): [string, string] => [file, read(file)],
-		),
-		...exportClaudeSkills().filter(([, text]) => snippets(text).length > 0),
+		...FILES.map((file): [string, string] => [file, read(file)]),
+		...exportClaudeSkills(),
 	])('should name only result fields that exist in %s', async (_, text) => {
 		expect(await unknownFields(text)).toEqual([]);
 	});
 
 	it.each([
-		['a field in the text', '`summary.totalUsages`', '`summary.usageTotal`'],
-		['a nested field', '`orphanedSymbols`', '`orphans`'],
-	])('should notice %s that does not exist', async (_, from, to) => {
-		const text = read('dead-code/SKILL.md');
-		expect(text).toContain(from);
-		expect(await unknownFields(text.replaceAll(from, to))).toEqual([
-			to.replaceAll('`', ''),
-		]);
+		['dead-code/SKILL.md', 'summary.totalUsages', 'summary.usageTotal'],
+		['dead-code/SKILL.md', 'orphanedSymbols', 'orphans'],
+		['dead-code/SKILL.md', 'error.guidance', 'error.hints'],
+		['dead-code/SKILL.md', 'resultContext.reason', 'resultContext.cause'],
+		[TROUBLESHOOTING, 'error.guidance[0]', 'error.hints[0]'],
+		[TROUBLESHOOTING, 'error.context.candidates', 'error.candidates'],
+		[ERROR_CODES, 'error.message', 'error.text'],
+		[ERROR_CODES, 'resultContext.reason', 'resultContext.cause'],
+	])('should notice in %s that %s became %s', async (file, from, to) => {
+		const text = read(file);
+		expect(text).toContain(`\`${from}\``);
+		expect(
+			await unknownFields(text.replaceAll(`\`${from}\``, `\`${to}\``)),
+		).toEqual([to.replace('[0]', '')]);
 	});
 
 	it('should notice a query that reads a field that does not exist', async () => {
@@ -318,9 +338,7 @@ describe('shared skills', () => {
 	});
 
 	it('should document exactly the error codes the server defines', () => {
-		const reference = read(
-			'constellation-troubleshooting/references/error-codes.md',
-		);
+		const reference = read(ERROR_CODES);
 		const listed = [...reference.matchAll(/^\| `([A-Z_]+)`/gm)].map(
 			(m) => m[1],
 		);

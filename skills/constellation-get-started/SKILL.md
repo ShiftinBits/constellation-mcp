@@ -11,7 +11,7 @@ Walk the user through these steps in order. Skip any that are already done. Wher
 2. Run `constellation auth` to sign in. It stores the access key in the `CONSTELLATION_ACCESS_KEY` environment variable. A valid key starts with `ak:`.
 3. In the project root, run `constellation init` to create `constellation.json`.
 4. Ask before committing `constellation.json`, and say which branch is checked out.
-5. Ask before running `constellation index` for the first time. Say that it uploads the structure of the code, such as file paths, symbol names and how they connect, and never the source code. It needs a clean working tree and the branch named in `constellation.json`.
+5. Ask before running `constellation index` for the first time. Say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves. It needs a clean working tree and the branch named in `constellation.json`.
 6. Restart the MCP server so it picks up the new key.
 7. Check the setup with the `constellation-status` skill.
 

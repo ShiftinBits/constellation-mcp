@@ -1,7 +1,6 @@
 /**
  * Helpers for building a host's skill from a shared one. Each throws when the
- * shared text no longer has what a profile relies on, so an edit to a shared
- * skill can't silently drop part of an export.
+ * shared text no longer has what a profile relies on.
  */
 
 /** Replaces the one place `from` appears in. */
@@ -31,9 +30,9 @@ export function renameSkillReferences(markdown, references) {
  * Any other wording after "restart" would reach the user as it is, so it fails.
  */
 export function renameRestarts(markdown, app) {
-	const result = markdown.replaceAll(
-		'estart the MCP server',
-		() => `estart ${app}`,
+	const result = markdown.replace(
+		/\b([Rr]estart) the MCP server\b/g,
+		(_, restart) => `${restart} ${app}`,
 	);
 	for (const [text, next] of result.matchAll(/\brestart\w*(.{0,40})/gi)) {
 		if (!next.startsWith(` ${app}`)) {
@@ -45,16 +44,19 @@ export function renameRestarts(markdown, app) {
 	return result;
 }
 
+/** The start of a code block, which may share its line with list markers. */
+const FENCE_OPEN = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
+
 /** The `##` sections of a Markdown text by heading, ignoring code blocks. */
 function splitSections(body) {
 	const sections = new Map();
 	let heading;
 	let fence;
 	for (const line of body.split(/^/m)) {
-		const [, marker, info] = /^\s*(`{3,}|~{3,})(.*)/.exec(line) ?? [];
 		if (!fence) {
-			fence = marker;
-		} else if (marker?.startsWith(fence) && !info.trim()) {
+			fence = FENCE_OPEN.exec(line)?.[1];
+		} else if (FENCE_CLOSE.exec(line)?.[1].startsWith(fence)) {
 			fence = undefined;
 		}
 		if (!fence && line.startsWith('## ')) {
@@ -65,6 +67,10 @@ function splitSections(body) {
 			sections.set(heading, '');
 		}
 		if (heading) sections.set(heading, sections.get(heading) + line);
+	}
+	// Every section after the open block would count as part of it
+	if (fence) {
+		throw new Error(`A code block is never closed, after "${heading}"`);
 	}
 	return sections;
 }

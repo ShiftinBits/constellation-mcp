@@ -207,6 +207,37 @@ describe('export-skills', () => {
 			expect(read('architecture/SKILL.md')).toContain('7. **Observations**');
 		});
 
+		describe('with a code block added to a section Claude replaces', () => {
+			// After the section's own block: before it, two misread blocks would
+			// cancel out and nothing would be lost
+			const exportWithBlock = (block: string) =>
+				exportEdited('claude', 'constellation-troubleshooting', (text) =>
+					text.replace("3. Check that the server's entry", `${block}\n\n$&`),
+				);
+
+			it.each(['3. ```bash', '- ```bash', '- 1) ~~~'])(
+				'should keep the sections after a block that opens with %s',
+				(opening) => {
+					const fence = opening.includes('~') ? '~~~' : '```';
+					const { status, stderr } = exportWithBlock(
+						`${opening}\n   echo done\n   ${fence}`,
+					);
+					expect(stderr).toBe('');
+					expect(status).toBe(0);
+					const text = read('constellation-troubleshooting/SKILL.md');
+					expect(text).toContain('## Access key and permissions');
+					expect(text).toContain('## All error codes');
+				},
+			);
+
+			it('should fail when the block is never closed', () => {
+				const { status, stderr } = exportWithBlock('```bash\necho done');
+				expect(status).toBe(1);
+				expect(stderr).toContain('A code block is never closed');
+				expect(fs.existsSync(out)).toBe(false);
+			});
+		});
+
 		it.each([
 			'The `dead-code` skill helps.',
 			'Use the `dependency-analysis` and `dead-code` skills.',
@@ -227,6 +258,7 @@ describe('export-skills', () => {
 		it.each([
 			'Restart the server.',
 			'Restarting the MCP server helps.',
+			'Restart the MCP servers.',
 			'Then restart it.',
 		])('should fail on a restart it cannot replace: %s', (text) => {
 			for (const host of ['claude', 'codex']) {
@@ -267,14 +299,42 @@ describe('export-skills', () => {
 	it.each([
 		['agent-plugin', 'constellation-get-started'],
 		['codex', 'get-started'],
-		['claude', 'constellation-troubleshooting'],
 	])('should ask before each setup step in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
 		const text = read(`${skill}/SKILL.md`);
-		expect(text).toMatch(/\bask\b.*\binstall/is);
-		expect(text).toMatch(/\bask\b.*\bcommit.*which branch is checked out/is);
-		expect(text).toMatch(/\bask\b.*index` for the first time/is);
-		expect(text).toContain('never the source code');
+		// Each question has to be in the line of its own step
+		expect(text).toMatch(/^\d\. .*\bask\b.*\binstalling\b/im);
+		expect(text).toMatch(
+			/^\d\. .*\bask\b.*\bcommitting\b.*which branch is checked out/im,
+		);
+		expect(text).toMatch(
+			/^\d\. .*\bask\b.*index` for the first time.*type annotations.*not the source files/im,
+		);
+	});
+
+	it('should ask before each setup step in claude', () => {
+		run('--host', 'claude', '--out', out);
+		const text = read('constellation-troubleshooting/SKILL.md');
+		const [, steps] = /^Ask the user.* before you:\n\n((?:- .*\n)+)/m.exec(
+			text,
+		)!;
+		expect(steps).toMatch(/^- install /m);
+		expect(steps).toMatch(/^- commit .*which branch is checked out/m);
+		expect(steps).toMatch(
+			/^- run .*index` for the first time.*type annotations.*not the source files/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting'],
+		['codex', 'troubleshooting'],
+		['claude', 'constellation-troubleshooting'],
+	])('should ask before a first index in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const lines = read(`${skill}/SKILL.md`).match(
+			/^.*\bask\b.*never been indexed.*\brun `\w+ index`.*$/gim,
+		);
+		expect(lines).toHaveLength(2);
 	});
 
 	it.each([

@@ -46,7 +46,9 @@ return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/p
 return await api.impactAnalysis({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts", excludeTests: false });
 ```
 
-`summary.directDependentCount` should also be 0. For the wider effect of a removal, use the `impact-analysis` skill.
+No entry in `directDependents` should have a `relationshipType` other than `IMPORTS`. An `IMPORTS` entry only shows that a file imports the symbol's file. Before deleting, search those files for the symbol's name, because an unused import or a re-export would break.
+
+For the wider effect of a removal, use the `impact-analysis` skill.
 
 ## If the call fails
 

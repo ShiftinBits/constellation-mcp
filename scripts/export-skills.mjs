@@ -16,8 +16,10 @@
  *   omits      optional names of the shared skills the host doesn't get
  *   transform  optional rewrite applied to every exported Markdown file
  *
- * Shared text that a profile neither uses nor omits fails the export, so an
- * edit to a shared skill can't go missing from a plugin unnoticed.
+ * A whole shared skill or `##` section that a profile neither uses nor omits
+ * fails the export. Nothing notices an edit inside a section that the profile
+ * replaces or only partly uses, or to text above the first `##`: after such an
+ * edit, check whether the profile needs it too.
  */
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
