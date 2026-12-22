@@ -36,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registered but never-indexed branch. A successful architecture overview with 0 files now returns
   `isIndexed: false` and the `constellation index` guidance, matching Core's definition.
 - `api.getCapabilities()` no longer reports a failed check, such as a query timeout, as "Project not
-  indexed". `limitations` now says "Unable to check capabilities" with the error from the API.
+  indexed". `limitations` now says "Unable to check capabilities" with the error from the API. The
+  `suggestedCode` of `PROJECT_NOT_INDEXED` returns `limitations` instead of always saying "Project not
+  indexed".
 - `api.getCapabilities()` now returns `lastIndexedAt` for indexed projects. It was read from the
   overview payload, where Core never sets it, instead of the response metadata.
 
