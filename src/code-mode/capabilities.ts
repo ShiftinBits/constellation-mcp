@@ -83,7 +83,15 @@ export async function getProjectCapabilities(
 			MAX_EXECUTION_TIMEOUT_MS,
 		);
 
-		if (!overview.success || !overview.data) {
+		// Core answers with HTTP success when the query itself fails, for example on
+		// a timeout. That says nothing about whether the project is indexed.
+		if (!overview.success) {
+			return createNotIndexedCapabilities(
+				`Unable to check capabilities: ${overview.error || 'the API gave no reason'}`,
+			);
+		}
+
+		if (!overview.data) {
 			return createNotIndexedCapabilities(NOT_INDEXED_LIMITATION);
 		}
 

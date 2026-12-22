@@ -215,29 +215,36 @@ describe('capabilities', () => {
 				expect(result.isIndexed).toBe(false);
 			});
 
-			it('should return not-indexed capabilities when success is false', async () => {
-				mockClient.executeMcpTool.mockResolvedValueOnce({
-					success: false,
-					data: undefined,
-					error: 'Project not found',
-					metadata: {
-						toolName: 'get_architecture_overview',
-						executionTime: 10,
-						cached: false,
-						timestamp: new Date().toISOString(),
-					},
-				});
+			it.each([
+				['Project not found', 'Project not found'],
+				['Query timed out after 30000ms', 'Query timed out after 30000ms'],
+				[undefined, 'the API gave no reason'],
+			])(
+				'should say the check failed when success is false (%s)',
+				async (error, reason) => {
+					mockClient.executeMcpTool.mockResolvedValueOnce({
+						success: false,
+						data: undefined,
+						error,
+						metadata: {
+							toolName: 'get_architecture_overview',
+							executionTime: 10,
+							cached: false,
+							timestamp: new Date().toISOString(),
+						},
+					});
 
-				const result = await getProjectCapabilities(mockClient, mockContext);
+					const result = await getProjectCapabilities(mockClient, mockContext);
 
-				expect(result.isIndexed).toBe(false);
-				expect(result.supportedLanguages).toEqual([]);
-				expect(result.symbolCount).toBe(0);
-				expect(result.fileCount).toBe(0);
-				expect(result.limitations).toContain(
-					'Project not indexed - run: constellation index',
-				);
-			});
+					expect(result.isIndexed).toBe(false);
+					expect(result.supportedLanguages).toEqual([]);
+					expect(result.symbolCount).toBe(0);
+					expect(result.fileCount).toBe(0);
+					expect(result.limitations).toEqual([
+						`Unable to check capabilities: ${reason}`,
+					]);
+				},
+			);
 
 			it('should return not-indexed capabilities when data is null', async () => {
 				mockClient.executeMcpTool.mockResolvedValueOnce({
@@ -255,6 +262,9 @@ describe('capabilities', () => {
 
 				expect(result.isIndexed).toBe(false);
 				expect(result.availableFeatures.searchSymbols).toBe(false);
+				expect(result.limitations).toEqual([
+					'Project not indexed - run: constellation index',
+				]);
 			});
 
 			it('should disable all features when not indexed', async () => {
