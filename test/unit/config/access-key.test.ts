@@ -74,6 +74,16 @@ describe('access key resolution', () => {
 			});
 		});
 
+		it('should accept a key with uppercase hex characters', () => {
+			const accessKey = `ak:${'0'.repeat(28)}F11E`;
+			home.writeKeyFile(JSON.stringify({ version: 1, accessKey }));
+
+			expect(resolveAccessKey(DEFAULT_API_URL)).toEqual({
+				key: accessKey,
+				source: 'file',
+			});
+		});
+
 		it('should ignore unknown fields in the file', () => {
 			home.writeKeyFile(
 				JSON.stringify({ version: 1, accessKey: DUMMY_FILE_KEY, extra: true }),
@@ -156,6 +166,17 @@ describe('access key resolution', () => {
 			expectRefusal(reason);
 		});
 
+		it('should not quote a file that holds only the bare key', () => {
+			// JSON.parse errors quote the start of a file like this one
+			home.writeKeyFile(DUMMY_FILE_KEY);
+
+			expect(resolveAccessKey(DEFAULT_API_URL)).toEqual({
+				key: '',
+				source: 'none',
+				reason: 'it is not valid JSON',
+			});
+		});
+
 		it('should refuse a file that grows past the limit while it is read', () => {
 			home.writeKeyFile();
 			jest.spyOn(fs, 'readSync').mockReturnValue(4097);
@@ -185,7 +206,7 @@ describe('access key resolution', () => {
 			expectRefusal('cannot be read (ELOOP)');
 		});
 
-		itOnPosix.each([0o640, 0o604, 0o620, 0o602, 0o610])(
+		itOnPosix.each([0o640, 0o604, 0o620, 0o602, 0o610, 0o601])(
 			'should refuse mode %o',
 			(mode) => {
 				home.writeKeyFile(undefined, mode);
@@ -286,6 +307,14 @@ describe('access key resolution', () => {
 			const text = describeAccessKey({ key: '', source: 'none' });
 			expect(text).toContain('does not exist');
 			expect(text).toContain('Run: constellation auth');
+		});
+
+		it('should not suggest a key file for an address that does not use it', () => {
+			const text = describeAccessKey(
+				resolveAccessKey('https://self-hosted.example'),
+			);
+			expect(text).toContain('set CONSTELLATION_ACCESS_KEY in the environment');
+			expect(text).not.toContain('constellation auth');
 		});
 	});
 });

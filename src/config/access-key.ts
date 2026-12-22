@@ -21,6 +21,9 @@ const UNEXPANDED_PLACEHOLDER_PATTERN = /^\s*\$\{[^}]*\}\s*$/;
 
 const NOT_A_REGULAR_FILE = 'it is a symbolic link or not a regular file';
 const TOO_LARGE = `it is larger than ${MAX_ACCESS_KEY_FILE_BYTES} bytes`;
+const CUSTOM_ADDRESS =
+	'the key file is only used with the default API address or the one in CONSTELLATION_API_URL; ' +
+	'for the custom address in constellation.json, set CONSTELLATION_ACCESS_KEY in the environment';
 
 export type AccessKeySource = 'env' | 'file' | 'none';
 
@@ -84,13 +87,7 @@ export function resolveAccessKey(apiUrl: string): AccessKeyResolution {
 	}
 
 	if (!acceptsFileKey(apiUrl)) {
-		return {
-			key: '',
-			source: 'none',
-			reason:
-				'the key file is only used with the default API address or the one in CONSTELLATION_API_URL; ' +
-				'for the custom address in constellation.json, set CONSTELLATION_ACCESS_KEY in the environment',
-		};
+		return refuse(CUSTOM_ADDRESS);
 	}
 
 	return readAccessKeyFile();
@@ -116,7 +113,9 @@ export function describeAccessKey({
 	const fileStatus = reason
 		? `${ACCESS_KEY_FILE_LABEL} was not used: ${reason}`
 		: `${ACCESS_KEY_FILE_LABEL} does not exist`;
-	return `[MISSING] CONSTELLATION_ACCESS_KEY is not set, is empty or is an unexpanded placeholder, and ${fileStatus}. Run: constellation auth`;
+	// Saving a key file does not help where the file is not used
+	const remedy = reason === CUSTOM_ADDRESS ? '' : '. Run: constellation auth';
+	return `[MISSING] CONSTELLATION_ACCESS_KEY is not set, is empty or is an unexpanded placeholder, and ${fileStatus}${remedy}`;
 }
 
 function refuse(reason: string): AccessKeyResolution {

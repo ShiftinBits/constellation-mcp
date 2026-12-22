@@ -1,6 +1,8 @@
 /**
- * Access key exposure to code_intel programs, in both isolation modes. The
- * hardened cases fork a real worker, built once for this suite.
+ * The interface offered to code_intel programs does not hand out the access
+ * key, in either isolation mode. The sandbox is not a security boundary, and
+ * this suite does not claim that it is: see docs/code-mode/SANDBOX-SECURITY.md.
+ * The hardened cases fork a real worker, built once for this suite.
  */
 
 import {
@@ -146,8 +148,10 @@ describe.each<SandboxIsolation>(['convenience', 'hardened'])(
 			"return (await import('node:fs')).readdirSync('.')",
 			'return globalThis',
 			"return api.listMethods['constructor']('return process')()",
-		])('should reject %s', async (code) => {
-			expect((await run(code)).success).toBe(false);
+		])('should reject %s in validation, before it runs', async (code) => {
+			const response = await run(code);
+			expect(response.success).toBe(false);
+			expect(response.error).toContain('Code validation failed');
 		});
 
 		it.each(['apiKey', 'accessKey', 'client', 'config', 'configContext'])(

@@ -638,16 +638,19 @@ export function registerQueryCodeGraphTool(server: McpServer): void {
 						);
 						// USAGE_ENDPOINT_URL can name another host, and a key from
 						// the file must not go there
-						if (
-							payload !== null &&
-							(configContext.apiKeySource === 'env' ||
-								acceptsFileKey(endpointUrl))
-						) {
+						const mayCarryKey =
+							configContext.apiKeySource === 'env' ||
+							acceptsFileKey(endpointUrl);
+						if (payload !== null && mayCarryKey) {
 							postUsageEvent({
 								endpointUrl,
 								accessKey: configContext.apiKey,
 								payload,
 							});
+						} else if (payload !== null && process.env.DEBUG) {
+							console.error(
+								'[code_intel] access key came from the key file, which is not used for USAGE_ENDPOINT_URL; skipping usage POST',
+							);
 						}
 					} catch (err) {
 						if (process.env.DEBUG) {

@@ -20,7 +20,7 @@
 			"environmentVariables": [
 				{
 					"description": "Your Constellation access key",
-					"isRequired": true,
+					"isRequired": false,
 					"format": "string",
 					"isSecret": true,
 					"name": "CONSTELLATION_ACCESS_KEY"

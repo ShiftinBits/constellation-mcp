@@ -152,6 +152,52 @@ describe('code_intel access key wiring', () => {
 		expect(output).toContain('hook: no access key configured');
 	});
 
+	it.each(['convenience', 'hardened'])(
+		'should return AUTH_ERROR for a missing key in %s isolation',
+		async (isolation) => {
+			process.env.CONSTELLATION_SANDBOX_ISOLATION = isolation;
+			writeProject();
+
+			const result = await run();
+
+			expect(result.isError).toBe(true);
+			expect(JSON.parse(result.content[0].text).error.code).toBe('AUTH_ERROR');
+			expect(requests).toEqual([]);
+		},
+	);
+
+	it('should log why the key file was refused in hook mode', async () => {
+		writeProject();
+		home.writeKeyFile(DUMMY_FILE_KEY);
+
+		const result = await run({ hook: { event: 'PreToolUse' } });
+
+		expect(result.content[0].text).toBe('{}');
+		expect(output).toMatch(
+			/hook: no access key configured\..*it is not valid JSON/,
+		);
+	});
+
+	it.each([
+		['log', '1', 1],
+		['not log', '', 0],
+	])(
+		'should %s a usage event skipped for a file key when DEBUG is "%s"',
+		async (_verb, debug, lines) => {
+			process.env.DEBUG = debug;
+			process.env.USAGE_ENDPOINT_URL = 'https://usage.example/u';
+			writeProject();
+			home.writeKeyFile();
+
+			await run();
+
+			expect(requests.map((r) => r.origin)).not.toContain(
+				'https://usage.example',
+			);
+			expect(output.split('skipping usage POST')).toHaveLength(lines + 1);
+		},
+	);
+
 	it('should keep sending a key from the variable to the project address', async () => {
 		process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
 		writeProject({ apiUrl: PROJECT_URL });

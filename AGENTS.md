@@ -32,7 +32,7 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 | Runtime | `code-mode/runtime.ts`           | Orchestration, isolation selection, result formatting |
 | Sandbox | `code-mode/sandbox.ts`           | VM isolation, dual timeout, AST validation, API proxy |
 | Client  | `client/constellation-client.ts` | HTTP with retry/backoff, auth headers                 |
-| Config  | `config/config-cache.ts`         | Multi-project resolution, LRU cache by git root       |
+| Config  | `config/config-cache.ts`         | Multi-project resolution, cache by git root           |
 
 **Sandbox isolation** (`CONSTELLATION_SANDBOX_ISOLATION`):
 
@@ -81,12 +81,12 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 - **Order**: a non-empty `CONSTELLATION_ACCESS_KEY` always wins, even if invalid. When it is missing, empty or an unexpanded `${...}` placeholder, the file `~/.constellation/credentials.json` (written by `constellation auth`) is used: `{ "version": 1, "accessKey": "ak:<32 hex>" }`.
 - **Refused files**: a symlink or non-regular file, over 4 KB, malformed, another `version`, or (macOS, Linux) owned by another user or accessible to group or others. A refusal counts as no key.
 - **Address rule**: a key from the file is only sent to the default API address or the one in `CONSTELLATION_API_URL`, usage events included (`acceptsFileKey`). A project can name any host in `constellation.json`, so a custom `apiUrl` there needs the key in the environment. Any new request that carries the key must keep this rule.
-- **Refresh**: resolved once per `code_intel` call, outside `ConfigCache`, so a file created after startup needs no restart.
+- **Refresh**: resolved each time a `ConfigContext` is built (never stored in the `ConfigCache` entry), and again when a message describes the key. It is not resolved per `api.*` request. A file created after startup needs no restart; a changed variable does.
 - **Errors**: print a key only through `describeAccessKey` (source, refusal reason, last four characters). A missing key is `AUTH_ERROR`. Source snippets never include the key file.
 
 **Testing against local Core**: the workspace `.mcp.json` registers `local-constellation` — `node constellation-mcp/dist/index.js` (this repo's build, so `npm run build` and restart Claude Code after MCP changes), env from `LOCAL_CONSTELLATION_*`, nginx `:4080` — for validating Core and MCP changes; the plugin `constellation` server stays on the hosted API. Outside Claude Code: `CONSTELLATION_API_URL=$LOCAL_CONSTELLATION_API_URL CONSTELLATION_ACCESS_KEY=$LOCAL_CONSTELLATION_ACCESS_KEY npm run inspector`. Env override only swaps the API URL; `projectId` still comes from each repo's `constellation.json`, and the local graph is indexed for core only.
 
-Legacy `USAGE_TRACKING_ENABLED=false` is honored transitionally as an opt-out (to be removed). **Multi-project**: `ConfigCache` resolves config per git root via the `cwd` parameter, LRU-cached with no file watch — restart after `constellation.json` changes.
+Legacy `USAGE_TRACKING_ENABLED=false` is honored transitionally as an opt-out (to be removed). **Multi-project**: `ConfigCache` resolves config per git root via the `cwd` parameter, cached with no file watch — restart after `constellation.json` changes.
 
 ## Error Handling
 
@@ -138,7 +138,7 @@ For agent-plugin `mcp_tool` hooks (`code-mode/hook-mode.ts`, wired in `runHookMo
 - **ESM imports**: must include `.js` extension (`from './config.js'`).
 - **Pre-commit** (`.husky/pre-commit`): lint-staged (eslint/prettier), then `type-check`, then `jest --onlyChanged`.
 - **Versions**: `publish.yml` bumps `package.json`, `server.json` and `manifest.json` together from the release tag. Never hand-edit any of the three.
-- **Config cache**: LRU by git root, no file watch — restart after `constellation.json` changes.
+- **Config cache**: by git root, no file watch — restart after `constellation.json` changes.
 - **Result truncation**: large results silently truncated at 1MB with preview (still `success: true`).
 - **Prototype freeze**: built-in prototypes/constructors frozen in the sandbox to prevent pollution.
 - **Windows**: `breakOnSigint` disabled (can cause hangs).

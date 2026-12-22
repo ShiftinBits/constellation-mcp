@@ -9,7 +9,12 @@ import {
 	ApiCallLimitError,
 	MemoryExceededError,
 } from '../code-mode/sandbox.js';
-import { describeAccessKey, resolveAccessKey } from '../config/access-key.js';
+import {
+	acceptsFileKey,
+	describeAccessKey,
+	resolveAccessKey,
+	type AccessKeySource,
+} from '../config/access-key.js';
 import {
 	configCache,
 	ConfigCacheError,
@@ -43,23 +48,29 @@ export class ValidationError extends Error {
 }
 
 /**
- * FIX SB-88: Check if user has configured authentication (has API key set)
- * Used to conditionally include detailed API suggestions in error responses
+ * Single-line diagnostic naming the access key source, or why there is no
+ * usable key, for NOT_CONFIGURED guidance.
  */
-function hasApiKeyConfigured(): boolean {
-	const context = configCache.getDefaultConfig();
-	return Boolean(context?.apiKey);
+function inspectAccessKey(context: ConfigContext | null): string {
+	return describeAccessKey(resolveAccessKey(apiUrlOf(context)));
+}
+
+function apiUrlOf(context: ConfigContext | null): string {
+	return context?.config?.apiUrl ?? DEFAULT_API_URL;
 }
 
 /**
- * Single-line diagnostic naming the access key source, or why there is no
- * usable key. Surfaced on AUTH_ERROR and NOT_CONFIGURED so the calling LLM can
- * distinguish "no key set" from "key set but rejected by the API".
+ * What to do about a missing or rejected key. A running server picks up a new
+ * key file by itself, but only sees a changed variable after a restart.
  */
-function inspectAccessKey(context: ConfigContext | null): string {
-	return describeAccessKey(
-		resolveAccessKey(context?.config?.apiUrl ?? DEFAULT_API_URL),
-	);
+function accessKeyRemedy(source: AccessKeySource, apiUrl: string): string {
+	if (source === 'env') {
+		return 'CONSTELLATION_ACCESS_KEY takes priority over the key file, so running `constellation auth` is not enough on its own. Update the variable, then restart the app that started this server';
+	}
+	if (!acceptsFileKey(apiUrl)) {
+		return 'This project uses a custom API address, so the key file is not used. Set CONSTELLATION_ACCESS_KEY in the environment, then restart the app that started this server';
+	}
+	return 'Run: constellation auth';
 }
 
 /**
@@ -83,6 +94,8 @@ export function createStructuredError(
 	// Use provided configContext for accurate error reporting in multi-project scenarios,
 	// fall back to default config if not provided
 	const context = configContext || configCache.getDefaultConfig();
+	// FIX SB-88: detailed API suggestions are only included when authenticated
+	const hasApiKey = Boolean(context?.apiKey);
 	const baseContext = {
 		projectId: context?.projectId || 'unknown',
 		branchName: context?.branchName || 'unknown',
@@ -151,7 +164,10 @@ export function createStructuredError(
 
 	// Authentication Error (401)
 	if (error instanceof AuthenticationError) {
-		const keyDiagnostic = inspectAccessKey(context);
+		const apiUrl = apiUrlOf(context);
+		const accessKey = resolveAccessKey(apiUrl);
+		const keyDiagnostic = describeAccessKey(accessKey);
+		const remedy = accessKeyRemedy(accessKey.source, apiUrl);
 		return {
 			success: false,
 			error: {
@@ -161,7 +177,7 @@ export function createStructuredError(
 				recoverable: true,
 				guidance: [
 					`Access key check: ${keyDiagnostic}`,
-					'Run: constellation auth',
+					remedy,
 					'Check that your access key has not expired',
 				],
 				context: baseContext,
@@ -171,7 +187,7 @@ export function createStructuredError(
 				error,
 				apiMethod || 'unknown',
 				baseContext,
-			)}\n\nAccess key check: ${keyDiagnostic}`,
+			)}\n\nAccess key check: ${keyDiagnostic}\n${remedy}`,
 		};
 	}
 
@@ -265,7 +281,7 @@ export function createStructuredError(
 				guidance: [
 					'Check the tool name is spelled correctly',
 					// FIX SB-88: Only mention API method when authenticated
-					...(hasApiKeyConfigured()
+					...(hasApiKey
 						? ['Use api.listMethods() to see available tools']
 						: []),
 					'Refer to documentation for available tools',
@@ -298,7 +314,7 @@ export function createStructuredError(
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			errorDetails.suggestedCode = `// Check project capabilities first:
 const caps = await api.getCapabilities();
 if (!caps.isIndexed) {
@@ -339,7 +355,7 @@ if (!caps.isIndexed) {
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			errorDetails.suggestedCode = `// Retry with reduced scope:
 // If using depth, reduce it: depth=1 instead of depth=3
 // If using limit, reduce it: limit=10 instead of limit=100
@@ -427,7 +443,7 @@ const result = await api.searchSymbols({
 
 	// Generic Error - analyze message to categorize
 	if (error instanceof Error) {
-		return createErrorFromMessage(error, baseContext, apiMethod);
+		return createErrorFromMessage(error, baseContext, hasApiKey, apiMethod);
 	}
 
 	// Unknown error type
@@ -459,6 +475,7 @@ function createErrorFromMessage(
 		branchName: string;
 		apiMethod?: string;
 	},
+	hasApiKey: boolean,
 	apiMethod?: string,
 ): McpErrorResponse {
 	const message = error.message.toLowerCase();
@@ -632,16 +649,14 @@ function createErrorFromMessage(
 			guidance: [
 				'Verify the symbol name is correct',
 				// FIX SB-88: Only mention API method when authenticated
-				...(hasApiKeyConfigured()
-					? ['Use api.searchSymbols() to find the symbol']
-					: []),
+				...(hasApiKey ? ['Use api.searchSymbols() to find the symbol'] : []),
 				'Re-index the project if the symbol was recently added',
 			],
 			context: baseContext,
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			// Extract symbol name from error message for a targeted broader search
 			const symbolMatch = error.message.match(
 				/(?:symbol|not found)[:\s]+["']?(\w+)["']?/i,
@@ -699,7 +714,7 @@ return results.symbols.map(s => ({
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			// Extract file path from error message for targeted suggestion
 			const fileMatch = error.message.match(
 				/(?:file|path)[:\s]+["']?([^\s"']+)["']?/i,

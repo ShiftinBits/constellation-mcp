@@ -6,11 +6,7 @@
  */
 
 import path from 'path';
-import {
-	describeAccessKey,
-	resolveAccessKey,
-	type AccessKeySource,
-} from './access-key.js';
+import { resolveAccessKey, type AccessKeySource } from './access-key.js';
 import { ConstellationConfig } from './config.js';
 import { FileUtils } from '../utils/file.utils.js';
 import { DOCS_URLS } from '../constants/urls.js';
@@ -344,12 +340,6 @@ class ConfigCache {
 	 */
 	private createConfigContext(cached: CachedConfig): ConfigContext {
 		const accessKey = resolveAccessKey(cached.config.apiUrl);
-
-		if (!accessKey.key && !cached.initializationError) {
-			console.warn(
-				`[ConfigCache] Warning: no access key. ${describeAccessKey(accessKey)}`,
-			);
-		}
 
 		return {
 			config: cached.config,

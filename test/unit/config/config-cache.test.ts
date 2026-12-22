@@ -582,7 +582,7 @@ describe('ConfigCache', () => {
 			expect(result.apiKey).toBe('my-api-key');
 		});
 
-		it('should warn when API key is not set', async () => {
+		it('should leave reporting a missing key to the caller', async () => {
 			delete process.env.CONSTELLATION_ACCESS_KEY;
 			const home = createTempHome();
 
@@ -604,8 +604,9 @@ describe('ConfigCache', () => {
 			const result = await configCache.getConfigForPath('/project');
 
 			expect(result.apiKey).toBe('');
-			expect(consoleWarnSpy).toHaveBeenCalledWith(
-				expect.stringContaining('CONSTELLATION_ACCESS_KEY is not set'),
+			expect(consoleWarnSpy).not.toHaveBeenCalled();
+			expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain(
+				'CONSTELLATION_ACCESS_KEY',
 			);
 			home.remove();
 		});
