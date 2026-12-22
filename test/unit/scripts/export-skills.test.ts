@@ -236,6 +236,39 @@ describe('export-skills', () => {
 				expect(stderr).toContain('A code block is never closed');
 				expect(fs.existsSync(out)).toBe(false);
 			});
+
+			it('should fail when a later block would close it', () => {
+				const { status, stderr } = exportEdited(
+					'claude',
+					'constellation-troubleshooting',
+					(text) =>
+						text
+							.replace("3. Check that the server's entry", '```\nopen\n\n$&')
+							.replace(
+								'## Access key and permissions\n',
+								'$&\n```bash\necho done\n```\n',
+							),
+				);
+				expect(status).toBe(1);
+				expect(stderr).toContain(
+					'A code block is never closed, after "The MCP server won\'t start"',
+				);
+				expect(fs.existsSync(out)).toBe(false);
+			});
+
+			it.each(['````', '~~~'])(
+				'should accept "```bash" as text in a block that opens with %s',
+				(fence) => {
+					const { status, stderr } = exportWithBlock(
+						`${fence}\n\`\`\`bash\necho done\n\`\`\`\n${fence}`,
+					);
+					expect(stderr).toBe('');
+					expect(status).toBe(0);
+					expect(read('constellation-troubleshooting/SKILL.md')).toContain(
+						'## Access key and permissions',
+					);
+				},
+			);
 		});
 
 		it.each([
@@ -331,10 +364,27 @@ describe('export-skills', () => {
 		['claude', 'constellation-troubleshooting'],
 	])('should ask before a first index in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
-		const lines = read(`${skill}/SKILL.md`).match(
-			/^.*\bask\b.*never been indexed.*\brun `\w+ index`.*$/gim,
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(
+			/^2\. If the project has never been indexed, ask the user before you run `\w+ index`\./m,
 		);
-		expect(lines).toHaveLength(2);
+		expect(text).toMatch(
+			/ has no index yet\. Ask the user, then run `\w+ index` on that branch\.$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'dead-code'],
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'unused'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+	])('should search everything before deleting in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		// A paragraph of its own, so that it covers every kind of symbol
+		expect(read(`${skill}/SKILL.md`)).toMatch(
+			/\n\nBefore deleting, search the whole codebase for the symbol's name, including its own file\. The list can miss files, .*\n\n/,
+		);
 	});
 
 	const ERROR_CODES = 'references/error-codes.md';

@@ -53,11 +53,18 @@ function splitSections(body) {
 	const sections = new Map();
 	let heading;
 	let fence;
+	// Every section after the open block would count as part of it
+	const failOpenBlock = () => {
+		throw new Error(`A code block is never closed, after "${heading}"`);
+	};
 	for (const line of body.split(/^/m)) {
 		if (!fence) {
 			fence = FENCE_OPEN.exec(line)?.[1];
 		} else if (FENCE_CLOSE.exec(line)?.[1].startsWith(fence)) {
 			fence = undefined;
+		} else if (FENCE_OPEN.exec(line)?.[1].startsWith(fence)) {
+			// The end of this block would be taken for the end of the open one
+			failOpenBlock();
 		}
 		if (!fence && line.startsWith('## ')) {
 			heading = line.slice(3).trim();
@@ -68,10 +75,7 @@ function splitSections(body) {
 		}
 		if (heading) sections.set(heading, sections.get(heading) + line);
 	}
-	// Every section after the open block would count as part of it
-	if (fence) {
-		throw new Error(`A code block is never closed, after "${heading}"`);
-	}
+	if (fence) failOpenBlock();
 	return sections;
 }
 

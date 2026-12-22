@@ -64,9 +64,9 @@ Never print the key or paste it into a chat, a file or a commit.
 **`PROJECT_NOT_INDEXED`:** Constellation has no such project for this key.
 
 1. Check that `projectId` in `constellation.json` matches a project in the Constellation web app, in the organization that owns the key.
-2. Ask the user first if the project has never been indexed. Then run `constellation index` in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
+2. If the project has never been indexed, ask the user before you run `constellation index`. Run it in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
 
-**Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Ask the user first if it has never been indexed. Then run `constellation index` on that branch.
+**Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Ask the user, then run `constellation index` on that branch.
 
 **Out-of-date results:** compare `asOfCommit` in the response with the current commit, then run `constellation index`. If results still look wrong, rebuild with `constellation index --full`.
 
