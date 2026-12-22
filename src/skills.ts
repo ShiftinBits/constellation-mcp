@@ -1,5 +1,4 @@
 import type { SkillCatalog } from '@modelcontextprotocol/server/ext/skills';
-import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 import { STATIC_CACHE_HINT } from './server.js';
 
 /**
@@ -19,6 +18,10 @@ export async function loadSkillCatalog(
 	root: string,
 ): Promise<SkillCatalog | undefined> {
 	try {
+		// Imported here so that nothing loads this experimental entry point while
+		// skills are off
+		const { loadSkills } =
+			await import('@modelcontextprotocol/server/ext/skills/node');
 		const catalog = await loadSkills(root, {
 			cacheHint: STATIC_CACHE_HINT,
 			onWarning: ({ path, message }) =>

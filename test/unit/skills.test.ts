@@ -30,6 +30,28 @@ describe('areSkillsEnabled', () => {
 	});
 });
 
+describe('the skills code of the SDK', () => {
+	const SDK = '@modelcontextprotocol/server/ext/skills/node';
+
+	afterEach(() => {
+		jest.dontMock(SDK);
+	});
+
+	it('should load only with the catalog, and not stop the server', async () => {
+		const loaded = jest.fn();
+		await jest.isolateModulesAsync(async () => {
+			jest.doMock(SDK, () => {
+				loaded();
+				throw new Error('no such entry point');
+			});
+			const skills = await import('../../src/skills.js');
+			expect(loaded).not.toHaveBeenCalled();
+			await expect(skills.loadSkillCatalog('any')).resolves.toBeUndefined();
+			expect(loaded).toHaveBeenCalled();
+		});
+	});
+});
+
 describe('loadSkillCatalog', () => {
 	let root: string;
 
