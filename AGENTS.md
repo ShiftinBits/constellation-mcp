@@ -61,9 +61,19 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 | `constellation://docs/guide/{section}`   | Guide sections (methods/recipes/recovery) |
 | `constellation://metrics`                | Runtime metrics snapshot (JSON, dynamic)  |
 
+## Agent Skills
+
+`skills/` is the only place Constellation's agent skills are edited by hand: one folder per skill, named like its `name` field. The plugins ship generated copies. Never edit a copy in a plugin repo.
+
+**Writing**: keep the text host-neutral. Say "the `code_intel` tool", "the `<name>` skill" and "restart the MCP server", because the export rewrites exactly those phrases. No tool prefixes, slash commands or host names. `test/unit/skills/content.test.ts` runs every JavaScript block in the sandbox against the wire schemas, and fails unless `references/error-codes.md` lists exactly the codes in `types/mcp-errors.ts`. A new error code needs a row there.
+
+**Serving** (`skills.ts`, SDK extension `io.modelcontextprotocol/skills`): off by default. `--skills` turns it on; `--no-skills` turns it off and wins if both are given. Off means no skills capability is advertised. `index.ts` loads the catalog once from `skills/` next to `dist/`, and every `buildServer()` call shares it. A broken skill is logged and left out; a missing folder is logged and the server runs without skills. `skills/` ships in the npm package.
+
+**Exporting** (`scripts/export-skills.mjs`, not published): writes one host's copies into a plugin's skills folder. `--host` is `claude`, `codex` or `agent-plugin`. `--check` writes nothing, and exits 1 with a list if the folder differs in any way, including extra files. An export never deletes extra files; it lists them and exits 1. Everything host-specific (names, frontmatter, tool name, report layouts, extra files) lives in `scripts/skill-hosts/<host>.mjs`. Profiles take text from the shared skills by `##` heading, so renaming a heading fails the export until the profile is updated.
+
 ## Configuration
 
-**Priority**: env vars → `constellation.json` (at git root) → defaults. `CONSTELLATION_ACCESS_KEY` is required. Server starts without config — tools return setup instructions.
+**Priority**: env vars → `constellation.json` (at git root) → defaults. `CONSTELLATION_ACCESS_KEY` is required. Server starts without config — tools return setup instructions. The only command-line options are `--skills` and `--no-skills` (see Agent Skills); unknown arguments are ignored.
 
 | Env Variable                      | Purpose                                                                                        |
 | --------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -121,7 +131,7 @@ For agent-plugin `mcp_tool` hooks (`code-mode/hook-mode.ts`, wired in `runHookMo
 
 ## Testing
 
-`test/unit/{module}/` mirrors `src/`; helpers and mocks in `test/helpers/`; smoke test in `test/smoke/`. `test/unit/server.test.ts` drives `buildServer()` with raw JSON-RPC over `InMemoryTransport`. Coverage excludes `index.ts`, `worker-path.ts`, `sandbox-worker.ts`, and type defs. `npm run inspector` validates the live MCP protocol.
+`test/unit/{module}/` mirrors `src/`; helpers and mocks in `test/helpers/`; smoke test in `test/smoke/`. `test/unit/skills/` and `test/unit/scripts/` cover the root `skills/` folder and the export script. `test/unit/server.test.ts` drives `buildServer()` with raw JSON-RPC over `InMemoryTransport`. Coverage excludes `index.ts`, `worker-path.ts`, `sandbox-worker.ts`, and type defs. `npm run inspector` validates the live MCP protocol.
 
 ## Gotchas
 
