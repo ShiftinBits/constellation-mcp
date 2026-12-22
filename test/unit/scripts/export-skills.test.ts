@@ -337,6 +337,30 @@ describe('export-skills', () => {
 		expect(lines).toHaveLength(2);
 	});
 
+	const ERROR_CODES = 'references/error-codes.md';
+	it.each([
+		['agent-plugin', 'constellation-status/SKILL.md', 'Not indexed'],
+		['codex', 'status/SKILL.md', 'Not indexed'],
+		['codex', 'diagnose/SKILL.md', 'Not indexed'],
+		...[
+			['agent-plugin', `constellation-troubleshooting/${ERROR_CODES}`],
+			['codex', `troubleshooting/${ERROR_CODES}`],
+			['claude', `constellation-troubleshooting/${ERROR_CODES}`],
+		].flatMap(([host, file]) => [
+			[host, file, '`PROJECT_NOT_INDEXED`'],
+			[host, file, '`BRANCH_NOT_FOUND`'],
+		]),
+	])('should ask before a first index in %s %s: %s', (host, file, label) => {
+		run('--host', host, '--out', out);
+		const rows = read(file)
+			.split('\n')
+			.map((line) => line.split('|').map((cell) => cell.trim()))
+			.filter((cells) => cells.includes(label));
+		expect(rows).toHaveLength(1);
+		// The last cell of the row says what to do
+		expect(rows[0].at(-2)).toMatch(/\bask the user\b.*\brun.* `\w+ index`/i);
+	});
+
 	it.each([
 		[[]],
 		[['--host', 'claude']],

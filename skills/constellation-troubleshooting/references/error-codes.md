@@ -20,11 +20,11 @@ Every code the `code_intel` tool can return in `error.code`.
 
 ## Project
 
-| Code                  | Cause                                                                                                             | Fix                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `PROJECT_NOT_INDEXED` | Constellation has no such project for this key: wrong `projectId`, wrong organization or never created            | Check `projectId` and the key's organization, then run `constellation index` |
-| `BRANCH_NOT_FOUND`    | Reserved. A branch without an index returns empty results with `resultContext.reason` set to `branch_not_indexed` | Run `constellation index` on the branch                                      |
-| `STALE_INDEX`         | Reserved. Compare `asOfCommit` in the response with the current commit instead                                    | Run `constellation index`                                                    |
+| Code                  | Cause                                                                                                             | Fix                                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `PROJECT_NOT_INDEXED` | Constellation has no such project for this key: wrong `projectId`, wrong organization or never created            | Check `projectId` and the key's organization. Ask the user before running `constellation index` for the first time |
+| `BRANCH_NOT_FOUND`    | Reserved. A branch without an index returns empty results with `resultContext.reason` set to `branch_not_indexed` | Ask the user, then run `constellation index` on the branch                                                         |
+| `STALE_INDEX`         | Reserved. Compare `asOfCommit` in the response with the current commit instead                                    | Run `constellation index`                                                                                          |
 
 ## Query
 
