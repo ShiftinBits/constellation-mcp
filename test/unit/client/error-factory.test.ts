@@ -6,6 +6,7 @@ import {
 	it,
 	jest,
 } from '@jest/globals';
+import vm from 'vm';
 import {
 	AuthenticationError,
 	AuthorizationError,
@@ -428,6 +429,21 @@ describe('createStructuredError', () => {
 			expect(
 				result.error.guidance.some((g) => g.includes('constellation index')),
 			).toBe(true);
+		});
+
+		it('should suggest code that returns why the check failed', async () => {
+			const error = new NotFoundError('Project not found');
+			const { suggestedCode } = createStructuredError(error, 'ping').error;
+			const limitations = ['Unable to check capabilities: Query timed out'];
+			const api = {
+				getCapabilities: async () => ({ isIndexed: false, limitations }),
+			};
+
+			const result = await vm.runInNewContext(
+				`(async () => {${suggestedCode}\n})()`,
+				{ api },
+			);
+			expect(result).toEqual({ limitations });
 		});
 	});
 

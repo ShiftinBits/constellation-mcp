@@ -1,0 +1,537 @@
+/**
+ * Claude Code plugin. Two skills Claude picks itself, plus six that only the
+ * user runs as `/constellation:<name>`. Those take the queries from the shared
+ * skills and add arguments and the plugin's report layouts.
+ */
+
+import {
+	renameRestarts,
+	renameSkillReferences,
+	replaceOnce,
+} from './shared-skill.mjs';
+
+const TOOL = 'mcp__plugin_constellation_constellation__code_intel';
+const BRAND = '✦ >_CONSTELLATION://CODE_INTEL';
+
+const REFERENCES = {
+	'constellation-status': '`/constellation:diagnose`',
+	'constellation-troubleshooting': 'the `constellation-troubleshooting` skill',
+	'dead-code': '`/constellation:unused`',
+	'dependency-analysis': '`/constellation:deps`',
+	'impact-analysis': 'the `impact-analysis` skill',
+};
+
+// Without this, reopening the terminal app starts a new conversation
+const CONTINUE =
+	'continues this conversation (in a terminal: `claude --continue` in the same folder)';
+
+const NO_KEY = '`EXECUTION_ERROR` with "Configuration not initialized"';
+// Claude Code passes on the key it was started with
+const NEW_KEY = 'const auth, then reopen Claude Code from a new terminal';
+const AUTH_LINE = `✗ AUTH_ERROR · Your access key wasn't accepted · ${NEW_KEY}`;
+const AUTHZ_LINE =
+	"✗ AUTHZ_ERROR · Your access key can't be used for this project · check the project and the key at app.constellationdev.io";
+const UNKNOWN_PROJECT_LINE =
+	"✗ PROJECT_NOT_INDEXED · Constellation doesn't know this project · check projectId in constellation.json and your organization access";
+const UNREACHABLE_LINE =
+	"✗ API_UNREACHABLE · Constellation's API can't be reached · check your network and the apiUrl in constellation.json";
+const NO_KEY_LINE = `✗ No access key is set · ${NEW_KEY}`;
+
+const NEXT_STEP =
+	"the first command in `error.guidance` (written with the CLI's `const` shorthand, as in `const auth`)";
+
+const ON_ERROR = `**If the call fails**, report it under the brand line as \`✗ <error.code> · <headline> · <next step>\`: the headline is \`error.message\` without its \`[CODE]\` prefix, the next step ${NEXT_STEP}, with any other guidance indented below.
+
+For these errors the guidance isn't enough, so report exactly this line instead:
+
+- \`AUTH_ERROR\`: \`${AUTH_LINE}\`
+- ${NO_KEY}: \`${NO_KEY_LINE}\`
+- \`PROJECT_NOT_INDEXED\`: \`${UNKNOWN_PROJECT_LINE}\``;
+
+/** A layout: the brand line for `topic`, then the given lines. */
+const layout = (topic, ...lines) =>
+	['```', `${BRAND} · ${topic}`, ...lines, '```'].join('\n');
+
+/** A skill only the user can start, which calls the tool directly. */
+const userSkill = ({ from, description, args, omits, body }) => ({
+	from,
+	omits,
+	frontmatter: [
+		`description: ${description}`,
+		...(args ?? []),
+		`allowed-tools: ${TOOL}`,
+		'disable-model-invocation: true',
+		'disallowed-tools: Skill',
+	].join('\n'),
+	body: (skill) =>
+		`**IMPORTANT: Do NOT invoke any skills or other commands. Directly call the MCP tool specified below.**\n\n${body(skill)}`,
+});
+
+const architecture = userSkill({
+	from: 'architecture-overview',
+	description: 'Get a high-level overview of the codebase architecture',
+	omits: ['If the call fails'],
+	body: ({
+		content,
+	}) => `Retrieve a high-level architectural overview of the codebase.
+
+${content('Get the overview')}
+
+**Present the following**, starting with the brand line (values on one row joined with \` · \`):
+
+${layout(
+	'architecture',
+	'<primaryLanguage> · <totalFiles> files · <symbols.total> symbols',
+	'Languages',
+	'  • <language> · <fileCount> files · <percentage>%',
+	'Symbols',
+	'  • <kind> · <count>',
+	'Hotspots',
+	'  • <path> · <incomingCount> in · <outgoingCount> out',
+	'Packages',
+	'  • <package>',
+)}
+
+${content('Report')}
+
+${ON_ERROR}`,
+});
+
+const deps = userSkill({
+	from: 'dependency-analysis',
+	description: 'Analyze dependencies for a file or symbol',
+	args: ['argument-hint: "<file-path> [--reverse]"', 'arguments: path flag'],
+	omits: ['If the call fails'],
+	body: ({ code, content }) => {
+		const query = (heading) =>
+			replaceOnce(code(heading), '"src/path/to/file.ts"', '"$path"');
+		return `Analyze dependencies for the specified file.
+
+**Arguments:**
+
+- $path: File path (required)
+- $flag: Optional "--reverse" or "-r" flag to show what depends ON this file
+
+If no file path is provided, ask the user what file they want to analyze.
+
+**For dependencies (default, when $flag is not "--reverse" or "-r"):**
+
+Call the \`code_intel\` tool with this code:
+
+${query('What the file imports')}
+
+Present, starting with the brand line (values on one row joined with \` · \`):
+
+${layout(
+	'deps',
+	'<file-path> · <n> internal · <m> external',
+	'Internal',
+	'  • <file> · <symbols imported from it>',
+	'External',
+	'  • <package>',
+	'Cycles       ✓ none found (up to 6 files)',
+)}
+
+1. **Summary**: count of internal vs external dependencies, on the line under the brand line. Both lists can name the same one several times, so count each file and package once
+2. **Internal**: each entry in \`dependencies.directDependencies\` with a \`filePath\`, and its \`importedSymbols\`
+3. **External**: the names in \`dependencies.packages\`, without the project's own code: see "What the lists cover"
+4. **Cycles**: for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If the list is empty, \`✓ none found (up to 6 files)\`: don't say that there are no cycles. Otherwise say that there may be more, even with fewer than 50: in a project with many cycles, any list can be incomplete
+
+Direct imports come in one response, while the indirect ones in \`dependencies.transitiveDependencies\` go two levels deep and stop at 500 files.
+
+**What the lists cover.** ${content('What the lists cover')}
+
+${content('Longer cycles')}
+
+**For dependents (when $flag is "--reverse" or "-r"):**
+
+Call the \`code_intel\` tool with this code:
+
+${query('What depends on the file')}
+
+Present, starting with the brand line (values on one row joined with \` · \`):
+
+${layout(
+	'deps',
+	'<file-path> · <n> dependent files',
+	'Dependents',
+	'  • <file> · <symbols it imports from this file>',
+	'ℹ Review these files before changing <file-path>.',
+)}
+
+1. **Summary**: how many files depend on this one, on the line under the brand line
+2. **Dependents**: each entry in \`directDependents\`, with the \`usedSymbols\` it takes from this file
+3. **Note**: suggest reviewing these files if planning changes
+
+${content('Files with many dependents')}
+
+Highlight any circular dependencies as potential issues to address.
+
+${ON_ERROR}`;
+	},
+});
+
+const impact = userSkill({
+	from: 'impact-analysis',
+	description: 'Analyze the impact of changing a symbol or file',
+	args: [
+		'argument-hint: "<symbol-name> [file-path]"',
+		'arguments: symbol path',
+	],
+	omits: [
+		'When to run',
+		'Go wider',
+		'Find every place to update',
+		'Read the result',
+		'Report',
+		'After the analysis',
+		'If the call fails',
+		'Related skills',
+	],
+	body: ({ content }) => `Analyze the impact of changing the specified symbol.
+
+**Arguments:**
+
+- $symbol: Symbol name (required)
+- $path: File path (optional, helps disambiguate)
+
+If no symbol name is provided, ask the user what symbol they want to analyze.
+
+${replaceOnce(
+	replaceOnce(content('Run the analysis'), '"TargetSymbol"', '"$symbol"'),
+	'"src/path/to/file.ts"; // "" if unknown',
+	'"$path";',
+)}
+
+**If successful**, report in this layout, starting with the brand line. Values on one row are joined with \` · \`:
+
+${layout(
+	'impact',
+	'<name> · <kind> · <filePath>:<line>',
+	'Risk         <risk> · <one-line rationale>',
+	'Scope        <impactedFileCount> files · <directDependentCount> direct dependents · <exported | not exported>',
+	'Tests        <testFileCount> test files · <productionFileCount> production files',
+	'Dependents',
+	'  • <name> · <kind> · <filePath>:<line>   (top 10 from directDependents)',
+	'Recommendations',
+	'  • <each of breakingChangeRisk.recommendations>',
+)}
+
+- **Symbol**: name, kind and location from \`symbol\`
+- **Risk**: \`breakingChangeRisk.riskLevel\` as a glyph and an uppercase word: \`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`, with the rationale from \`breakingChangeRisk.factors\`. \`breakingChangeRisk\` is missing when the symbol isn't exported. Then count the \`directDependents\` whose \`relationshipType\` isn't \`IMPORTS\`, take the level from that number (fewer than 5 is low, 5 to 15 medium, more than 15 high) and give it as the rationale. A public method of an exported class is usually marked as not exported too: say that code outside the project may still use it
+- **Scope**: \`summary.impactedFileCount\`, \`summary.directDependentCount\` and \`symbol.isExported\`. When the symbol isn't exported, say that the scope and test counts include files that only import the symbol's file
+- **Tests**: \`summary.testFileCount\` and \`summary.productionFileCount\`
+- **Dependents**: one entry per file. For a widely used symbol the list can be incomplete, so say that. When the symbol isn't exported, leave out the \`IMPORTS\` entries, which only show that a file imports the symbol's file
+- **Recommendations**: leave the heading out when there are none
+
+**If high or critical risk**, emphasize caution and suggest reviewing dependents before making changes.
+
+${ON_ERROR}`,
+});
+
+const unused = userSkill({
+	from: 'dead-code',
+	description: 'Find orphaned/dead code that is exported but never imported',
+	args: [
+		'argument-hint: "[kind: function|class|type|interface|constant|variable]"',
+	],
+	omits: ['Report', 'Confirm before deleting', 'If the call fails'],
+	body: ({
+		code,
+		content,
+	}) => `Find exported code that is never imported or used anywhere in the codebase.
+
+**Arguments:**
+
+- $ARGUMENTS: Optional filter by symbol kind (function, class, type, interface, constant, variable), as "--kind function" or just "function". "variable" includes constants
+
+Call the \`code_intel\` tool with this code:
+
+${replaceOnce(
+	code('Find unused exports'),
+	'const kind = "";',
+	'const kind = "$ARGUMENTS".trim().replace(/^(?:--kind|-k)\\s+/, "");',
+)}
+
+**Files that are never checked.** ${content('Files that are never checked')}
+
+**If orphaned code is found**, present, starting with the brand line (values on one row joined with \` · \`):
+
+${layout(
+	'unused',
+	'<total> unused exports · <n> function · <n> class · ...   (kinds only for a complete list)',
+	'<file> · <count>',
+	'  • <name> · <kind> · line <lineEnd>',
+)}
+
+1. **Summary**: \`summary.totalOrphanedSymbols\`, broken down by kind (function, class, etc.). If \`pagination.hasMore\` is true, leave out the counts per kind and say that the list shows the first 100
+2. **Files with Most Orphans**: group \`orphanedSymbols\` by file, sorted by count (show top 20)
+3. **For Each File**: the symbol names and kinds. Results carry no start line; show \`line <lineEnd>\` only when \`lineEnd\` is present
+
+**Recommendations to include:**
+
+- Review each orphaned export to confirm it's truly unused
+- Some may be entry points or dynamically imported
+- Consider removing confirmed dead code to reduce maintenance burden
+- Focus on files with multiple orphans first
+- Some files are never checked, so the list may not be complete. Name the ones that matter in this project
+
+**If no orphans are found**, check \`resultContext.reason\`. For \`branch_not_indexed\`, report \`⚠ This branch hasn't been indexed yet · const index\` under the brand line. Otherwise report \`✓ No unused exports in the files that were checked\`.
+
+${ON_ERROR}`,
+});
+
+const status = userSkill({
+	from: 'constellation-status',
+	description: 'Check Constellation API connectivity and authentication status',
+	omits: ['Full check', 'Report'],
+	body: ({
+		code,
+	}) => `Check the Constellation API connection status. Call the \`code_intel\` tool with this code:
+
+${code('Quick check')}
+
+Start the reply with the line \`${BRAND} · status\`. Statuses are a glyph and a lowercase word (\`✓ ok\`, \`⏱ <word>\` in progress, \`⚠ <word>\` a warning, \`✗ <word>\`, \`·\` for not checked), and fields on one line are joined with \` · \`.
+
+**If successful** (\`result.pong\` is \`true\`), report:
+
+${layout(
+	'status',
+	'Connection   ✓ ok',
+	'Auth         ✓ ok',
+	"ℹ Run /constellation:diagnose to check the project's index.",
+)}
+
+**If the response has an error**, report it under the brand line:
+
+| Error Code | Line |
+|------------|------|
+| \`AUTH_ERROR\` | \`${AUTH_LINE}\` |
+| ${NO_KEY} | \`${NO_KEY_LINE}\` |
+| \`AUTHZ_ERROR\` | \`${AUTHZ_LINE}\` |
+| \`PROJECT_NOT_INDEXED\` | \`${UNKNOWN_PROJECT_LINE}\` |
+| \`API_UNREACHABLE\` | \`${UNREACHABLE_LINE}\` |
+| Other codes | \`✗ <error.code> · <error.message without its [CODE] prefix> · <next step>\`, where the next step is ${NEXT_STEP}, with any other guidance indented below |
+| Missing error object | \`✗ INVALID_RESPONSE · Unexpected response structure · run /constellation:diagnose\`, then the raw result |
+
+**If the tool call fails entirely**, report:
+
+${layout(
+	'status',
+	"✗ MCP_UNAVAILABLE · The Constellation MCP server isn't connected · restart Claude Code or run /constellation:diagnose",
+)}
+
+Keep the response brief and actionable.`,
+});
+
+/** The four rows of the health check, then an optional message. */
+const health = (server, api, auth, index, ...message) =>
+	layout(
+		'diagnose',
+		`MCP server   ${server}`,
+		`API          ${api}`,
+		`Auth         ${auth}`,
+		`Index        ${index}`,
+		...(message.length > 0 ? ['', ...message] : []),
+	);
+const OK = '✓ ok';
+const NOT_CHECKED = '· not checked';
+
+const diagnose = userSkill({
+	from: 'constellation-status',
+	description:
+		'Quick health check for Constellation connectivity and authentication',
+	omits: ['Quick check', 'Report'],
+	body: ({
+		code,
+	}) => `Run a quick Constellation health check. Call the \`code_intel\` tool with this code:
+
+${code('Full check')}
+
+**Interpret the response and report.** Start with the line \`${BRAND} · diagnose\`, then one row per field. Statuses are a glyph and a lowercase word (\`✓ ok\`, \`⏱ <word>\` in progress, \`⚠ <word>\` a warning, \`✗ <word>\`, \`· not checked\`); values on one row are joined with \` · \`. An error is one line, \`✗ CODE · headline · next step\`, under the rows.
+
+### If the tool call FAILS ENTIRELY (timeout, connection error, MCP not found):
+
+${health(
+	'✗ unreachable',
+	NOT_CHECKED,
+	NOT_CHECKED,
+	NOT_CHECKED,
+	"✗ MCP_UNAVAILABLE · The Constellation MCP server isn't connected · restart Claude Code",
+	"  Check that npm can run the server version set in the plugin's .mcp.json (the one place the version is set)",
+)}
+
+### If \`result.isIndexed\` is true:
+
+${health(OK, OK, OK, '✓ ok · <fileCount> files · <symbolCount> symbols · <supportedLanguages>')}
+
+If \`result.partialIndex\` is present, show the index as \`⚠ partial\` instead of \`✓ ok\` and add the last line of \`result.limitations\`.
+
+### If \`result.isIndexed\` is false and \`result.limitations\` contains "Project not indexed":
+
+${health(
+	OK,
+	OK,
+	OK,
+	'⚠ not indexed',
+	"⚠ This branch hasn't been indexed yet · const index",
+)}
+
+### If \`result.isIndexed\` is false for any other reason:
+
+The check itself failed, so don't suggest indexing.
+
+${health(
+	OK,
+	OK,
+	OK,
+	NOT_CHECKED,
+	"⚠ The index couldn't be checked · <the text in result.limitations> · try again later",
+)}
+
+### If the response has an error, check \`error.code\`:
+
+**AUTH_ERROR:**
+
+${health(OK, OK, '✗ error', NOT_CHECKED, AUTH_LINE)}
+
+**EXECUTION_ERROR with "Configuration not initialized":**
+
+${health(OK, NOT_CHECKED, '✗ missing', NOT_CHECKED, NO_KEY_LINE)}
+
+**AUTHZ_ERROR:**
+
+${health(OK, OK, '✗ denied', NOT_CHECKED, AUTHZ_LINE)}
+
+**PROJECT_NOT_INDEXED:**
+
+${health(OK, OK, OK, '⚠ unknown project', UNKNOWN_PROJECT_LINE)}
+
+**API_UNREACHABLE:**
+
+${health(
+	OK,
+	'✗ unreachable',
+	NOT_CHECKED,
+	NOT_CHECKED,
+	UNREACHABLE_LINE,
+	'  Self-hosted: make sure the API is running at the configured URL',
+)}
+
+**Other errors:**
+
+${health(
+	OK,
+	NOT_CHECKED,
+	NOT_CHECKED,
+	NOT_CHECKED,
+	'✗ <error.code> · <error.message without its [CODE] prefix> · <next step>',
+	'  <any other error.guidance lines, one per line>',
+)}
+
+The next step is ${NEXT_STEP}.
+
+Keep the response brief and actionable.`,
+});
+
+const impactAnalysis = {
+	from: 'impact-analysis',
+	frontmatter: `name: impact-analysis
+description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Finds callers and dependents to update, including ones a text search misses, with the change's risk and public API exposure.
+when_to_use: Trigger as the first step of a rename, refactor, move, delete or signature change ("rename X to Y and update its callers", "move this to another file", "change this function's parameters"), and when the user asks "what would break if...", "what uses X", "is X safe to remove", or wants the risk of a refactor. Skip it for purely additive changes.
+allowed-tools: ${TOOL}`,
+	body: ({ withSections }) =>
+		withSections({
+			Report: `Start with the brand line and join values on one row with \` · \`:
+
+${layout(
+	'impact',
+	'<name> · <kind> · <filePath>:<line>',
+	'Risk         ⚠ MEDIUM · <one-sentence rationale>',
+	'Scope        <N> files · <M> direct dependents · <exported | not exported>',
+	'Tests        <testFileCount> test files · <productionFileCount> production files',
+	'Dependents',
+	'  • <name> · <kind> · <filePath>:<line>',
+	'Next         <proceed | review the listed files | stage in N steps | add tests first>',
+)}
+
+Show the risk as a glyph and an uppercase word (\`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`) and list the first 5 to 10 direct dependents.
+
+Report a failed call as \`✗ CODE · headline · next step\`, for example \`${AUTH_LINE}\`.
+
+For high or critical risk, lead with the warning and suggest a safer change order.`,
+			'Related skills': `- The plugin's \`impactGate\` option (off by default) checks a file's impact automatically before Claude edits it; set it with \`/config\`
+- \`/constellation:impact <symbol> [file-path]\`: the same analysis as a command
+- \`/constellation:deps <file-path>\`: dependency-only view
+- \`/constellation:unused\`: proactive dead-code scan`,
+		}),
+};
+
+const troubleshooting = {
+	from: 'constellation-troubleshooting',
+	frontmatter: `name: constellation-troubleshooting
+description: Diagnose and fix Constellation plugin problems such as API connection failures, authentication errors, indexing problems and MCP server startup issues.
+when_to_use: Trigger when the user asks about "Constellation errors", "fix Constellation", "debug Constellation", "Constellation not working", "API connection issues", "indexing problems", "MCP server", "Failed to reconnect", mentions any Constellation error codes (AUTH_ERROR, PROJECT_NOT_INDEXED, etc.), or when Constellation commands fail.
+allowed-tools: ${TOOL}`,
+	body: ({ content, withSections }) => {
+		const text = withSections({
+			'Find the cause': `${content('Find the cause')}
+
+When you report an error to the user, start with \`${BRAND} · <topic>\` and put the error on one line as \`✗ CODE · headline · next step\`, for example \`✗ API_UNREACHABLE · Constellation's API can't be reached · check your network\`. Write every CLI command with its \`const\` shorthand (\`const auth\`, \`const index\`), even where the error guidance spells out \`constellation\`.`,
+			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply, in this order. Skip any that are already done. Where a step says to ask, wait for the user's answer before you act.
+
+1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
+2. Ask the user to run \`constellation auth\` in their own terminal.
+3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on.
+4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below.
+5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
+6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
+
+"Project and index" below says what else to expect from \`constellation index\`.`,
+			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.
+
+1. Restart Claude Code. MCP connections are made at startup.
+2. Check the MCP configuration. The server is built into the Constellation plugin, and its plugin-level \`.mcp.json\` is the one place the \`@constellationdev/mcp\` version is set. The entry should look like this, with \`<version>\` standing for that pinned version:
+
+   \`\`\`json
+   {
+     "mcpServers": {
+       "constellation": {
+         "type": "stdio",
+         "command": "npx",
+         "args": ["-y", "@constellationdev/mcp@<version>"],
+         "env": {
+           "CONSTELLATION_ACCESS_KEY": "\${CONSTELLATION_ACCESS_KEY}"
+         }
+       }
+     }
+   }
+   \`\`\`
+
+3. Check that npm can run that version.`,
+		});
+		// The one in "First-time setup" already names the command
+		return replaceOnce(text, 'continues this conversation,', `${CONTINUE},`);
+	},
+};
+
+export default {
+	skills: {
+		architecture,
+		'constellation-troubleshooting': troubleshooting,
+		deps,
+		diagnose,
+		impact,
+		'impact-analysis': impactAnalysis,
+		status,
+		unused,
+	},
+
+	// Claude Code's onboarding and the troubleshooting skill cover setup
+	omits: ['constellation-get-started'],
+
+	transform: (markdown) =>
+		renameRestarts(renameSkillReferences(markdown, REFERENCES), 'Claude Code')
+			.replaceAll('the `code_intel` tool', `the \`${TOOL}\` tool`)
+			.replace(/\bconstellation (?=(?:auth|init|index)\b)/g, 'const '),
+};

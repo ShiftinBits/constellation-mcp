@@ -19,13 +19,22 @@ import {
 	serveStdio,
 	type StdioServerHandle,
 } from '@modelcontextprotocol/server/stdio';
+import { Ajv } from '@modelcontextprotocol/server/validators/ajv';
+import path from 'path';
+import {
+	AuthenticationError,
+	ConstellationClient,
+	NotFoundError,
+} from '../../src/client/constellation-client.js';
 import { CodeModeRuntime } from '../../src/code-mode/runtime.js';
 import {
 	configCache,
+	ConfigCacheError,
 	type ConfigContext,
 } from '../../src/config/config-cache.js';
 import type { ConstellationConfig } from '../../src/config/config.js';
 import { buildServer } from '../../src/server.js';
+import { loadSkillCatalog } from '../../src/skills.js';
 import { METHOD_SUMMARIES } from '../../src/types/method-summaries.js';
 
 // Mock worker-path to avoid import.meta.url (not supported in ts-jest CJS mode)
@@ -111,24 +120,25 @@ const HOOK_OUTPUT = {
 	systemMessage: 'Impact checked',
 };
 
+const CONFIG_CONTEXT = {
+	config: { apiUrl: 'https://api.constellation.test' } as ConstellationConfig,
+	projectId: 'test-project',
+	branchName: 'test-branch',
+	apiKey: 'test-key',
+	configLoaded: true,
+	gitRoot: '/test/project',
+} as ConfigContext;
+
 /**
  * Stub config resolution and execution so a hook call yields
  * {@link HOOK_OUTPUT} with no filesystem or network access. Returns a
  * function that restores both.
  */
 function stubHookExecution(): () => void {
-	const configContext = {
-		config: { apiUrl: 'https://api.constellation.test' } as ConstellationConfig,
-		projectId: 'test-project',
-		branchName: 'test-branch',
-		apiKey: 'test-key',
-		configLoaded: true,
-		gitRoot: '/test/project',
-	} as ConfigContext;
 	const spies = [
 		jest
 			.spyOn(configCache, 'getConfigForPath')
-			.mockResolvedValue(configContext),
+			.mockResolvedValue(CONFIG_CONTEXT),
 		jest.spyOn(CodeModeRuntime.prototype, 'execute').mockResolvedValue({
 			success: true,
 			result: { context: '3 dependents', message: 'Impact checked' },
@@ -241,6 +251,167 @@ describe('buildServer', () => {
 			} finally {
 				restore();
 			}
+		});
+
+		describe('failed calls', () => {
+			let getConfig: jest.SpiedFunction<typeof configCache.getConfigForPath>;
+
+			beforeEach(() => {
+				getConfig = jest
+					.spyOn(configCache, 'getConfigForPath')
+					.mockResolvedValue(CONFIG_CONTEXT);
+			});
+
+			afterEach(() => {
+				jest.restoreAllMocks();
+			});
+
+			const call = (code = 'return 1') =>
+				client.request('tools/call', {
+					name: 'code_intel',
+					arguments: { code, cwd: '/test/project' },
+				});
+
+			/** Checks a value the way a client with a strict validator does. */
+			const matchesOutputSchema = async (value: unknown) => {
+				const tools = await client.request('tools/list');
+				const validate = new Ajv({ strict: true }).compile(
+					codeIntelTool(tools).outputSchema,
+				);
+				return validate(value);
+			};
+
+			const FAILURES: Array<
+				[string, string, () => Promise<RpcResponse>, Record<string, unknown>]
+			> = [
+				[
+					'the project is not found',
+					'CWD_NOT_INDEXED',
+					() => {
+						getConfig.mockRejectedValue(
+							new ConfigCacheError('No file', 'CWD_NOT_INDEXED', ['Set cwd'], {
+								gitRoot: '/test',
+								candidates: ['/test/project'],
+							}),
+						);
+						return call();
+					},
+					{ context: { gitRoot: '/test', candidates: ['/test/project'] } },
+				],
+				[
+					'the configuration is wrong',
+					'NOT_CONFIGURED',
+					() => {
+						getConfig.mockResolvedValue({
+							...CONFIG_CONTEXT,
+							initializationError: 'Bad file',
+						});
+						return call();
+					},
+					{},
+				],
+				[
+					'the code is too large',
+					'VALIDATION_ERROR',
+					() => call('a'.repeat(100 * 1024 + 1)),
+					{ context: { maxSize: 100 * 1024 } },
+				],
+				[
+					'the code has control characters',
+					'VALIDATION_ERROR',
+					() => call('return 1;\x00'),
+					{ context: { reason: 'binary_chars_detected' } },
+				],
+				[
+					'the API rejects the call',
+					'AUTH_ERROR',
+					() => {
+						jest
+							.spyOn(ConstellationClient.prototype, 'executeMcpTool')
+							.mockRejectedValue(new AuthenticationError('Rejected'));
+						return call('return await api.ping()');
+					},
+					{},
+				],
+				[
+					'the project is unknown to the API',
+					'PROJECT_NOT_INDEXED',
+					() => {
+						// Suggestions are left out when no access key is set
+						jest
+							.spyOn(configCache, 'getDefaultConfig')
+							.mockReturnValue(CONFIG_CONTEXT);
+						jest
+							.spyOn(ConstellationClient.prototype, 'executeMcpTool')
+							.mockRejectedValue(new NotFoundError('Project not found'));
+						return call('return await api.ping()');
+					},
+					{
+						docs: expect.any(String),
+						suggestedCode: expect.any(String),
+						alternativeApproach: {
+							tool: expect.any(String),
+							description: expect.any(String),
+						},
+					},
+				],
+				[
+					'the code throws',
+					'INTERNAL_ERROR',
+					() => call('throw new Error("broken")'),
+					{},
+				],
+				[
+					'something unexpected fails',
+					'EXECUTION_ERROR',
+					() => {
+						jest
+							.spyOn(CodeModeRuntime.prototype, 'execute')
+							.mockRejectedValue(new Error('broken'));
+						return call();
+					},
+					{},
+				],
+			];
+
+			it.each(FAILURES)(
+				'should return the error details in structuredContent when %s',
+				async (_, code, fail, fields) => {
+					const { result } = await fail();
+					expect(result?.isError).toBe(true);
+					const [{ text }] = result?.content as { text: string }[];
+					const { error } = JSON.parse(text);
+					expect(error).toMatchObject({ code, context: {}, ...fields });
+
+					expect(result?.structuredContent).toMatchObject({
+						success: false,
+						error: error.message,
+						errorDetails: error,
+					});
+					expect(await matchesOutputSchema(result?.structuredContent)).toBe(
+						true,
+					);
+				},
+			);
+
+			it('should advertise a schema that rejects fields it does not declare', async () => {
+				const failed = { success: false, error: 'Broken' };
+				expect(await matchesOutputSchema(failed)).toBe(true);
+				expect(await matchesOutputSchema({ ...failed, details: {} })).toBe(
+					false,
+				);
+			});
+
+			it('should return no error details when the call succeeds', async () => {
+				const { result } = await call();
+				expect(result?.isError).toBeFalsy();
+				expect(result?.structuredContent).toMatchObject({
+					success: true,
+					result: 1,
+				});
+				expect(result?.structuredContent).not.toHaveProperty('errorDetails');
+				expect(await matchesOutputSchema(result?.structuredContent)).toBe(true);
+			});
 		});
 
 		it('should list the static resources and both resource templates', async () => {
@@ -432,6 +603,116 @@ describe('buildServer', () => {
 			const res = await modernRequest('resources/read', { uri });
 			expect(res.error?.code).toBe(-32602);
 			expect(res.error?.data?.uri).toBe(uri);
+		});
+	});
+
+	describe.each(['2026-07-28', '2025-11-25'])('skills on %s', (protocol) => {
+		const SKILLS = [
+			'architecture-overview',
+			'constellation-get-started',
+			'constellation-status',
+			'constellation-troubleshooting',
+			'dead-code',
+			'dependency-analysis',
+			'impact-analysis',
+		];
+		const EXTENSION = 'io.modelcontextprotocol/skills';
+		const modern = protocol === '2026-07-28';
+		let handle: StdioServerHandle;
+		let client: ReturnType<typeof createClient>;
+
+		const request = (method: string, params = {}) =>
+			client.request(method, {
+				...params,
+				...(modern ? { _meta: MODERN_META } : {}),
+			});
+
+		/** Connects and returns the capabilities the server advertises. */
+		async function connect(serveSkills: boolean) {
+			const skills = serveSkills
+				? await loadSkillCatalog(path.resolve('skills'))
+				: undefined;
+			const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+			client = createClient(clientSide);
+			await clientSide.start();
+			handle = serveStdio(() => buildServer({ ...SERVER_OPTIONS, skills }), {
+				transport: serverSide,
+			});
+			const res = modern
+				? await request('server/discover')
+				: await request('initialize', {
+						protocolVersion: protocol,
+						capabilities: {},
+						clientInfo: { name: 'server-test', version: '0.0.0' },
+					});
+			if (!modern) await client.notify('notifications/initialized');
+			return res.result?.capabilities as Record<string, unknown>;
+		}
+
+		afterEach(async () => {
+			await handle.close();
+		});
+
+		it('should advertise and serve nothing about skills when off', async () => {
+			expect(await connect(false)).toEqual({
+				resources: { listChanged: true },
+				tools: { listChanged: true },
+			});
+			const [list, resources, templates] = await Promise.all([
+				request('skills/list'),
+				request('resources/list'),
+				request('resources/templates/list'),
+			]);
+			expect(list.error?.code).toBe(-32601);
+			expect(JSON.stringify([resources, templates])).not.toContain('skill://');
+		});
+
+		it('should list all seven skills when on', async () => {
+			const capabilities = await connect(true);
+			expect(capabilities.extensions).toHaveProperty([EXTENSION]);
+			const res = await request('skills/list');
+			const skills = res.result?.skills as { frontmatter: { name: string } }[];
+			expect(skills.map((skill) => skill.frontmatter.name)).toEqual(SKILLS);
+		});
+
+		it('should serve a skill and its reference file when on', async () => {
+			await connect(true);
+			const base = 'skill://constellation-troubleshooting';
+			const [skill, reference] = await Promise.all([
+				request('resources/read', { uri: `${base}/SKILL.md` }),
+				request('resources/read', { uri: `${base}/references/error-codes.md` }),
+			]);
+			expect(JSON.stringify(skill.result?.contents)).toContain(
+				'# Constellation Troubleshooting',
+			);
+			expect(JSON.stringify(reference.result?.contents)).toContain(
+				'AUTH_ERROR',
+			);
+		});
+
+		it('should keep serving the tool and other resources when on', async () => {
+			await connect(true);
+			const [tools, guide] = await Promise.all([
+				request('tools/list'),
+				request('resources/read', { uri: 'constellation://docs/guide' }),
+			]);
+			expect(names(tools.result?.tools, 'name')).toEqual(['code_intel']);
+			expect(guide.error).toBeUndefined();
+		});
+
+		it('should send a public one-hour cache hint where the protocol has one', async () => {
+			await connect(true);
+			const uri = 'skill://impact-analysis/SKILL.md';
+			const results = await Promise.all([
+				request('skills/list'),
+				request('skills/get', { uri }),
+				request('resources/read', { uri }),
+			]);
+			const hint = modern ? { ttlMs: 3_600_000, cacheScope: 'public' } : {};
+			for (const { result } of results) {
+				const { ttlMs, cacheScope } = result ?? {};
+				expect({ ttlMs, cacheScope }).toEqual(hint);
+			}
 		});
 	});
 });

@@ -61,9 +61,23 @@ AI Assistant → MCP (stdio) → code_intel → Sandbox → ConstellationClient 
 | `constellation://docs/guide/{section}`   | Guide sections (methods/recipes/recovery) |
 | `constellation://metrics`                | Runtime metrics snapshot (JSON, dynamic)  |
 
+## Agent Skills
+
+`skills/` is the only place Constellation's agent skills are edited by hand: one folder per skill, named like its `name` field. The plugins ship generated copies. Never edit a copy in a plugin repo.
+
+**Writing**: keep the text host-neutral. Say "the `code_intel` tool", "the `<name>` skill" and "restart the MCP server", because the export rewrites exactly those phrases. It fails on some other ways to say the last two ("the `a` and `b` skills", "restart it"), but not on all of them: "reload the MCP server" or a skill name without backticks reaches the plugin as it is. No tool prefixes, slash commands or host names. Setup steps that install, commit or upload must tell the agent to ask first. `constellation auth` and `constellation init` ask questions and do nothing without a terminal, so write "ask the user to run `constellation auth` in their own terminal". `constellation index` runs `git pull` on the current branch and stops on uncommitted changes, so tell the agent to ask the user before every run. Always write `--wait` in an instruction to the agent: any run can become a full index, which otherwise returns before the server is done. `constellation.json` is read once, so follow every change to it with "restart the MCP server". A new access key needs more: the server gets its environment from the app that starts it, so write "reopen the assistant from a new terminal" and point to "Access key and permissions" in `constellation-troubleshooting`. Name error fields as `error.<field>`: the Codex export turns them into `errorDetails.<field>`. `test/unit/skills/content.test.ts` covers the shared skills and the Claude export:
+
+- It runs every JavaScript block of the shared skills in the sandbox against the wire schemas.
+- It fails when the text names a result field that none of the skill's own queries returns. Put field names in backticks so they are checked. Fields outside `result`, such as `error.code`, must be in `RESPONSE_PATHS` in the test. Any other backticked name goes in `OTHER_NAMES`.
+- It fails unless `references/error-codes.md` lists exactly the codes in `types/mcp-errors.ts`. A new error code needs a row there.
+
+**Serving** (`skills.ts`, SDK extension `io.modelcontextprotocol/skills`): off by default. `--skills` turns it on; `--no-skills` turns it off and wins if both are given. Off means no skills capability is advertised. `index.ts` loads the catalog once from `skills/` next to `dist/`, and every `buildServer()` call shares it. The SDK's skills code is imported only when skills are on, so keep static imports of it type-only. A broken skill is logged and left out; a missing folder is logged and the server runs without skills. `skills/` ships in the npm package.
+
+**Exporting** (`scripts/export-skills.mjs`, not published): writes one host's copies into a plugin's skills folder. `--host` is `claude`, `codex` or `agent-plugin`. `--check` writes nothing, and exits 1 with a list of every missing, changed or extra file and every symlink. `.DS_Store` is ignored. An export never deletes extra files; it lists them and exits 1. If the folder contains a symlink, nothing is exported. Everything host-specific (names, frontmatter, tool name, report layouts, extra files) lives in `scripts/skill-hosts/<host>.mjs`. Profiles take text from the shared skills by `##` heading, and list in `omits` the sections and skills they leave out on purpose. Adding, renaming or removing a section fails the export until each affected profile uses or omits it. The export does not notice an edit inside a section that a profile replaces or only partly uses, or to text above the first `##`. After such an edit, check whether the profile needs it too.
+
 ## Configuration
 
-**Priority**: env vars → `constellation.json` (at git root) → defaults. An access key is required (see below). Server starts without config — tools return setup instructions.
+**Priority**: env vars → `constellation.json` (at git root) → defaults. An access key is required (see below). Server starts without config — tools return setup instructions. The only command-line options are `--skills` and `--no-skills` (see Agent Skills); unknown arguments are ignored.
 
 | Env Variable                      | Purpose                                                                                        |
 | --------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -92,7 +106,7 @@ Legacy `USAGE_TRACKING_ENABLED=false` is honored transitionally as an opt-out (t
 
 **21 error codes** (`types/mcp-errors.ts`): Auth (`AUTH_ERROR`, `AUTHZ_ERROR`, `AUTH_EXPIRED`); Config (`NOT_CONFIGURED`, `CWD_NOT_INDEXED`, `API_UNREACHABLE`); Project (`PROJECT_NOT_INDEXED`, `BRANCH_NOT_FOUND`, `STALE_INDEX`); Execution (`SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`, `TOOL_NOT_FOUND`, `VALIDATION_ERROR`, `UNSUPPORTED_LANGUAGE`, `EXECUTION_ERROR`, `EXECUTION_TIMEOUT`, `MEMORY_EXCEEDED`, `API_CALL_LIMIT_EXCEEDED`); System (`RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`).
 
-Structured response: `code`, `type`, `message`, `recoverable`, `guidance[]`, `context`, `docs?`, `suggestedCode?`, `alternativeApproach?`.
+Structured response: `code`, `type`, `message`, `recoverable`, `guidance[]`, `context`, `docs?`, `suggestedCode?`, `alternativeApproach?`. The text content has it as `error`. In `structuredContent`, `error` is only the message string and the whole object is in `errorDetails`, because Codex shows the model only that part. A new field also has to be declared in `outputSchema`, or strict clients reject the result.
 
 **Retry** (`constellation-client.ts`): exponential backoff (1s base, 2^n, 250ms jitter, 30s cap), only on 500/502/503/504, 3 attempts.
 
@@ -130,7 +144,7 @@ For agent-plugin `mcp_tool` hooks (`code-mode/hook-mode.ts`, wired in `runHookMo
 
 ## Testing
 
-`test/unit/{module}/` mirrors `src/`; helpers and mocks in `test/helpers/`; smoke test in `test/smoke/`. `test/unit/server.test.ts` drives `buildServer()` with raw JSON-RPC over `InMemoryTransport`. Coverage excludes `index.ts`, `worker-path.ts`, `sandbox-worker.ts`, and type defs. `npm run inspector` validates the live MCP protocol.
+`test/unit/{module}/` mirrors `src/`; helpers and mocks in `test/helpers/`; smoke test in `test/smoke/`. `test/unit/skills/` and `test/unit/scripts/` cover the root `skills/` folder and the export script. `test/unit/server.test.ts` drives `buildServer()` with raw JSON-RPC over `InMemoryTransport`. Coverage excludes `index.ts`, `worker-path.ts`, `sandbox-worker.ts`, and type defs. `npm run inspector` validates the live MCP protocol.
 
 ## Gotchas
 

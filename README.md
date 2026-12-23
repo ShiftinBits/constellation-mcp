@@ -83,6 +83,31 @@ flowchart LR
 2. **Upload**: Only the metadata is securely sent to Constellation, never raw source code
 3. **Query**: AI assistants use the Constellation MCP tool to send complex queries, and get rapid answers derived from the knowledge graph
 
+## Agent Skills
+
+The package includes [Agent Skills](https://agentskills.io) that teach an assistant when and how to use Constellation: impact analysis, dependency analysis, dead code, architecture overview, status, troubleshooting and first-time setup. The server can offer them to clients that support the MCP skills extension.
+
+This is off by default. To turn it on, add `--skills` to the server's arguments:
+
+```json
+"args": ["-y", "@constellationdev/mcp@latest", "--skills"]
+```
+
+| Option        | Effect                                             |
+| ------------- | -------------------------------------------------- |
+| `--skills`    | Serve the skills over MCP                          |
+| `--no-skills` | Never serve them, even if `--skills` is also given |
+
+Leave this off if you use a [Constellation plugin](https://docs.constellationdev.io/plugins/). Plugins that include their own copies would show each skill twice.
+
+The skills are maintained in [`skills/`](skills/). Copies for the plugins are generated from there:
+
+```bash
+node scripts/export-skills.mjs --host <claude|codex|agent-plugin> --out <plugin skills folder>
+```
+
+Add `--check` to verify that a folder is up to date without writing to it.
+
 ## Documentation
 
 Find the full and comprehensive documentation at **[docs.constellationdev.io/mcp/](https://docs.constellationdev.io/mcp/)**

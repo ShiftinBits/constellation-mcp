@@ -1,13 +1,18 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
 import { describeAccessKey, resolveAccessKey } from './config/access-key.js';
 import { configCache } from './config/config-cache.js';
 import { DEFAULT_API_URL } from './constants/urls.js';
 import { buildServer } from './server.js';
+import { areSkillsEnabled, loadSkillCatalog } from './skills.js';
 
 const require = createRequire(import.meta.url);
 const packageJson = require('../package.json');
+
+/** `skills/` beside `dist/` in the installed package. */
+const SKILLS_DIR = fileURLToPath(new URL('../skills', import.meta.url));
 
 /**
  * Initializes and starts the Constellation MCP Server.
@@ -52,7 +57,12 @@ async function startServer() {
 			);
 		}
 
-		const serverOptions = { version: packageJson.version };
+		const serverOptions = {
+			version: packageJson.version,
+			skills: areSkillsEnabled(process.argv.slice(2))
+				? await loadSkillCatalog(SKILLS_DIR)
+				: undefined,
+		};
 
 		// Build once up front so a registration error fails fast with the banner
 		// below; serveStdio would otherwise only hit it on the first client message

@@ -2392,7 +2392,12 @@ return {
 	},
 	documentedStructuredContent: {
 		note: 'All error responses include structuredContent for programmatic parsing (SB-259)',
-		schema: { success: false, error: 'Human-readable error message string' },
+		schema: {
+			success: false,
+			error: 'Human-readable error message string',
+			errorDetails:
+				'The error object of the text content: code, type, message, recoverable, guidance, context',
+		},
 		purpose: 'Allows AI assistants to parse error state without regex on text',
 	},
 };
@@ -2402,7 +2407,7 @@ return {
 
 - The code executes cleanly and returns the documented payload — no validation error
 - Documents MEMORY_EXCEEDED error structure (SB-156)
-- Documents structuredContent behavior for error responses (SB-259)
+- Documents structuredContent behavior for error responses (SB-259): `error` is the message string, and `errorDetails` holds the same `error` object as the text content
 - `recoverable: true` — user can retry with smaller dataset
 - Memory limit: 128MB, checked every 50ms (best-effort)
 
