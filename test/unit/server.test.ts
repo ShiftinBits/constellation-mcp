@@ -24,6 +24,7 @@ import path from 'path';
 import {
 	AuthenticationError,
 	ConstellationClient,
+	NotFoundError,
 } from '../../src/client/constellation-client.js';
 import { CodeModeRuntime } from '../../src/code-mode/runtime.js';
 import {
@@ -281,12 +282,7 @@ describe('buildServer', () => {
 			};
 
 			const FAILURES: Array<
-				[
-					string,
-					string,
-					() => Promise<RpcResponse>,
-					Record<string, unknown> | undefined,
-				]
+				[string, string, () => Promise<RpcResponse>, Record<string, unknown>]
 			> = [
 				[
 					'the project is not found',
@@ -300,7 +296,7 @@ describe('buildServer', () => {
 						);
 						return call();
 					},
-					{ gitRoot: '/test', candidates: ['/test/project'] },
+					{ context: { gitRoot: '/test', candidates: ['/test/project'] } },
 				],
 				[
 					'the configuration is wrong',
@@ -312,19 +308,19 @@ describe('buildServer', () => {
 						});
 						return call();
 					},
-					undefined,
+					{},
 				],
 				[
 					'the code is too large',
 					'VALIDATION_ERROR',
 					() => call('a'.repeat(100 * 1024 + 1)),
-					{ maxSize: 100 * 1024 },
+					{ context: { maxSize: 100 * 1024 } },
 				],
 				[
 					'the code has control characters',
 					'VALIDATION_ERROR',
 					() => call('return 1;\x00'),
-					{ reason: 'binary_chars_detected' },
+					{ context: { reason: 'binary_chars_detected' } },
 				],
 				[
 					'the API rejects the call',
@@ -335,13 +331,35 @@ describe('buildServer', () => {
 							.mockRejectedValue(new AuthenticationError('Rejected'));
 						return call('return await api.ping()');
 					},
-					undefined,
+					{},
+				],
+				[
+					'the project is unknown to the API',
+					'PROJECT_NOT_INDEXED',
+					() => {
+						// Suggestions are left out when no access key is set
+						jest
+							.spyOn(configCache, 'getDefaultConfig')
+							.mockReturnValue(CONFIG_CONTEXT);
+						jest
+							.spyOn(ConstellationClient.prototype, 'executeMcpTool')
+							.mockRejectedValue(new NotFoundError('Project not found'));
+						return call('return await api.ping()');
+					},
+					{
+						docs: expect.any(String),
+						suggestedCode: expect.any(String),
+						alternativeApproach: {
+							tool: expect.any(String),
+							description: expect.any(String),
+						},
+					},
 				],
 				[
 					'the code throws',
 					'INTERNAL_ERROR',
 					() => call('throw new Error("broken")'),
-					undefined,
+					{},
 				],
 				[
 					'something unexpected fails',
@@ -352,18 +370,18 @@ describe('buildServer', () => {
 							.mockRejectedValue(new Error('broken'));
 						return call();
 					},
-					undefined,
+					{},
 				],
 			];
 
 			it.each(FAILURES)(
 				'should return the error details in structuredContent when %s',
-				async (_, code, fail, context = {}) => {
+				async (_, code, fail, fields) => {
 					const { result } = await fail();
 					expect(result?.isError).toBe(true);
 					const [{ text }] = result?.content as { text: string }[];
 					const { error } = JSON.parse(text);
-					expect(error).toMatchObject({ code, context });
+					expect(error).toMatchObject({ code, context: {}, ...fields });
 
 					expect(result?.structuredContent).toMatchObject({
 						success: false,

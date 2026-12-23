@@ -66,7 +66,7 @@ return { dependencies, dependents };
 
 When `dependents.pagination.hasMore` is true, request the dependents again with `offset: 100`, adding 100 for each further page, or say that the list is partial.
 
-Indirect files come only from imports that lead to a file. In Go, Java, C# and Swift, files often use each other without such an import, so `dependents.transitiveDependents` can miss files there. `dependents.directDependents` and the analysis above also cover calls and references.
+Indirect files come only from imports that Constellation could match to a file in the project. An import it can't match counts as an external package, or is in neither list. So in any language, `dependents.transitiveDependents` can miss files, and an empty list only means that none were found. Common causes are files in Go, Java, C# and Swift that use each other without an import that leads to a file, absolute imports in a Python `src/` layout, and TypeScript path aliases such as `src/*` without a `baseUrl`. `dependents.directDependents` and the analysis above also cover calls and references.
 
 Before deleting code that looks unused, confirm that nothing refers to it:
 

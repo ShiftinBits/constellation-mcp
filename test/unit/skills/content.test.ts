@@ -190,6 +190,7 @@ const OTHER_NAMES = new Set([
 	...['const', 'constellation', 'impactGate'], // CLI and plugin
 	...['api', 'await'], // code
 	'index', // file name
+	...['tsconfig.json', 'baseUrl'], // TypeScript configuration
 ]);
 
 /** The fields outside `result` that the skills may name. */

@@ -21,6 +21,10 @@ const REFERENCES = {
 	'impact-analysis': 'the `impact-analysis` skill',
 };
 
+// Without this, reopening the terminal app starts a new conversation
+const CONTINUE =
+	'continues this conversation (in a terminal: `claude --continue` in the same folder)';
+
 const NO_KEY = '`EXECUTION_ERROR` with "Configuration not initialized"';
 // Claude Code passes on the key it was started with
 const NEW_KEY = 'const auth, then reopen Claude Code from a new terminal';
@@ -130,8 +134,8 @@ ${layout(
 
 1. **Summary**: count of internal vs external dependencies, on the line under the brand line. Both lists can name the same one several times, so count each file and package once
 2. **Internal**: each entry in \`dependencies.directDependencies\` with a \`filePath\`, and its \`importedSymbols\`
-3. **External**: the names in \`dependencies.packages\`
-4. **Cycles**: for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If the list is empty, \`✓ none found (up to 6 files)\`: don't say that there are no cycles. If there are 50, say that there may be more
+3. **External**: the names in \`dependencies.packages\`, without the project's own code: see "What the lists cover"
+4. **Cycles**: for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If the list is empty, \`✓ none found (up to 6 files)\`: don't say that there are no cycles. Otherwise say that there may be more, even with fewer than 50: in a project with many cycles, any list can be incomplete
 
 Direct imports come in one response, while the indirect ones in \`dependencies.transitiveDependencies\` go two levels deep and stop at 500 files.
 
@@ -469,8 +473,8 @@ const troubleshooting = {
 description: Diagnose and fix Constellation plugin problems such as API connection failures, authentication errors, indexing problems and MCP server startup issues.
 when_to_use: Trigger when the user asks about "Constellation errors", "fix Constellation", "debug Constellation", "Constellation not working", "API connection issues", "indexing problems", "MCP server", "Failed to reconnect", mentions any Constellation error codes (AUTH_ERROR, PROJECT_NOT_INDEXED, etc.), or when Constellation commands fail.
 allowed-tools: ${TOOL}`,
-	body: ({ content, withSections }) =>
-		withSections({
+	body: ({ content, withSections }) => {
+		const text = withSections({
 			'Find the cause': `${content('Find the cause')}
 
 When you report an error to the user, start with \`${BRAND} · <topic>\` and put the error on one line as \`✗ CODE · headline · next step\`, for example \`✗ API_UNREACHABLE · Constellation's API can't be reached · check your network\`. Write every CLI command with its \`const\` shorthand (\`const auth\`, \`const index\`), even where the error guidance spells out \`constellation\`.`,
@@ -479,7 +483,7 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
 1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
 2. Ask the user to run \`constellation auth\` in their own terminal.
 3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on.
-4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app, then to come back to this conversation. Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below.
+4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below.
 5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
 6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 
@@ -505,7 +509,10 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
    \`\`\`
 
 3. Check that npm can run that version.`,
-		}),
+		});
+		// The one in "First-time setup" already names the command
+		return replaceOnce(text, 'continues this conversation,', `${CONTINUE},`);
+	},
 };
 
 export default {

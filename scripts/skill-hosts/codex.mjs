@@ -16,6 +16,14 @@ const REFERENCES = {
 	'impact-analysis': '`$constellation:impact`',
 };
 
+/** Names the command that reopens a conversation in the terminal app. */
+const nameResume = (text) =>
+	replaceOnce(
+		text,
+		'continues this conversation,',
+		'continues this conversation (in a terminal: `codex resume` in the same folder),',
+	);
+
 /**
  * Codex shows the model only the structured part of a result. The fields of an
  * error are in `errorDetails` there, and `error` is just the message. Fails when
@@ -116,12 +124,12 @@ export default {
 			body: ({ body }) =>
 				replaceOnce(
 					replaceOnce(
-						body,
+						nameResume(body),
 						'7. Check the setup',
 						'7. Open `/hooks` and trust the Constellation hooks.\n8. Check the setup',
 					),
-					'or fully quit and reopen a desktop app,',
-					'or fully quit and reopen a desktop app such as ChatGPT,',
+					'or fully quit and reopen a desktop app.',
+					'or fully quit and reopen a desktop app such as ChatGPT.',
 				),
 			title: 'Constellation Get Started',
 			summary: 'Set up Constellation: access key, project config, and indexing',
@@ -151,6 +159,7 @@ export default {
 			from: 'constellation-troubleshooting',
 			description:
 				'Use when the user reports Constellation errors, MCP server failures, indexing problems, authentication issues, or error codes (AUTH_ERROR, PROJECT_NOT_INDEXED, API_UNREACHABLE, SYMBOL_NOT_FOUND), or invokes $constellation:troubleshooting. Not for general code bugs.',
+			body: ({ body }) => nameResume(body),
 			title: 'Constellation Troubleshooting',
 			summary: 'Diagnose Constellation errors and setup failures',
 			prompt: 'Help me troubleshoot a Constellation error or indexing problem.',

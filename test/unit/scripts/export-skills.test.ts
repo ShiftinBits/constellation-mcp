@@ -355,7 +355,7 @@ describe('export-skills', () => {
 					/^1\. Ask before installing .*/,
 					/2\. Ask the user to run `const auth` in their own terminal\./,
 					/3\. Ask the user to run `const init` .*/,
-					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app, .*see "Access key and permissions" below\./,
+					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below\./,
 					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
 					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
 				]
@@ -376,7 +376,7 @@ describe('export-skills', () => {
 		expect(steps[1]).toMatch(/`constellation auth`/);
 		expect(steps[2]).toMatch(/`constellation init`/);
 		expect(steps[3]).toMatch(
-			/^Ask the user to reopen the assistant, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*come back to this conversation\. Carry on with step 5\b.*Linux.*`source ~\/\.profile` first, or logs out and in again\.$/m,
+			/^Ask the user to reopen the assistant, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(steps[4]).toMatch(/^Ask before committing /);
 		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
@@ -402,10 +402,39 @@ describe('export-skills', () => {
 			/^- On Linux, .* login shell doesn't read `~\/\.profile`.*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(section).toContain(
-			`compare the last four characters in \`${error}.guidance[0]\``,
+			'the last four characters of that key: note them before you start.',
+		);
+		expect(section).toContain(
+			`compare the last four characters in \`${error}.guidance[0]\`. If they are still the old ones, the app was started from an old environment, so repeat this step.`,
 		);
 		expect(section).not.toMatch(/restart/i);
 	});
+
+	it.each([
+		['agent-plugin', 'constellation-get-started', ''],
+		['agent-plugin', 'constellation-troubleshooting', ''],
+		['codex', 'get-started', 'codex resume'],
+		['codex', 'troubleshooting', 'codex resume'],
+		['claude', 'constellation-troubleshooting', 'claude --continue'],
+	])(
+		'should say how to come back after reopening in %s %s',
+		(host, skill, command) => {
+			run('--host', host, '--out', out);
+			const how = command
+				? ` (in a terminal: \`${command}\` in the same folder)`
+				: '';
+			const reopenings = read(`${skill}/SKILL.md`)
+				.split('\n')
+				.filter((line) => /\bfully quit and reopen\b/.test(line));
+			// Claude's setup steps are in its troubleshooting skill
+			expect(reopenings).toHaveLength(host === 'claude' ? 2 : 1);
+			for (const line of reopenings) {
+				expect(line).toContain(
+					`. After that, the user continues this conversation${how}, or starts a new one and asks for the setup again.`,
+				);
+			}
+		},
+	);
 
 	it('should say how to pick up a new key in every claude report', () => {
 		run('--host', 'claude', '--out', out);
@@ -698,7 +727,10 @@ describe('export-skills', () => {
 			/ if it finds none, still report the cycles you found before\.$/m,
 		);
 		expect(text).toMatch(
-			/^4\. \*\*Cycles\*\*.*If there are 50, say that there may be more$/m,
+			/^4\. \*\*Cycles\*\*.* Otherwise say that there may be more, even with fewer than 50: .*\bany list can be incomplete$/m,
+		);
+		expect(text).toMatch(
+			/ found only some of this file's cycles\. So any list can be incomplete, not only an empty one or one with 50\.$/m,
 		);
 		expect(text).toMatch(
 			/^A search returns at most 50 cycles, the longest first/m,
@@ -723,8 +755,33 @@ describe('export-skills', () => {
 		['claude', 'deps'],
 	])('should say what import lists miss in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
-		expect(read(`${skill}/SKILL.md`)).toMatch(
-			/Cycles, internal files and indirect files come only from imports that lead to a file\. In Go, Java, C# and Swift, .* an empty list proves nothing\. .*`directDependents` also covers calls and references\.$/m,
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(
+			/Cycles, internal files and indirect files come only from imports that Constellation could match to a file in the project\. An import it can't match counts as an external package, or is in neither list\. So in any language, an empty list only means that none were found\. Say so when you report one\. `directDependents` also covers calls and references\.$/m,
+		);
+		expect(text).toMatch(
+			/^3\. \*\*External\*\*: .* without the project's own code: see "What the lists cover"$/m,
+		);
+		expect(text).toMatch(
+			/^If a name under external packages starts with a dot, or matches a folder or module of the project, it is the project's own code\. .*cycles and indirect files through it are missing\.$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'dependency-analysis'],
+		['codex', 'deps'],
+		['claude', 'deps'],
+	])('should name the imports that are missed in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(
+			/^- \*\*Go, Java, C# and Swift\*\*: files often use each other without an import .* In Go and Swift, .* leads to a folder, so it is in neither list\.$/m,
+		);
+		expect(text).toMatch(
+			/^- \*\*Python\*\*: .* only from the project root\. In a `src\/` layout, .* counts as external\. .*`__init__\.py`, not to the module\.$/m,
+		);
+		expect(text).toMatch(
+			/^- \*\*TypeScript and JavaScript\*\*: .*`src\/\*` is not matched when `tsconfig\.json` has no `baseUrl`\. Aliases that start with `@` or `~` don't need it\. A `\.js` file imported from a `\.ts` file isn't matched either\.$/m,
 		);
 	});
 
@@ -738,7 +795,7 @@ describe('export-skills', () => {
 			read(`${skill}/SKILL.md`),
 		)!;
 		expect(section).toMatch(
-			/^Indirect files come only from imports that lead to a file\. In Go, Java, C# and Swift, .*`dependents\.transitiveDependents` can miss files there\./m,
+			/^Indirect files come only from imports that Constellation could match to a file in the project\. .* in any language, `dependents\.transitiveDependents` can miss files, and an empty list only means that none were found\. .*Go, Java, C# and Swift .*Python `src\/` layout, .*TypeScript path aliases .*without a `baseUrl`\. `dependents\.directDependents` and the analysis above also cover calls and references\.$/m,
 		);
 	});
 
@@ -961,15 +1018,17 @@ describe('export-skills', () => {
 		);
 	});
 
-	/** The last cell of the table row for `label`, which says what to do. */
-	const nextStep = (file: string, label: string) => {
+	/** The cells of the table row for `label`. */
+	const row = (file: string, label: string) => {
 		const rows = read(file)
 			.split('\n')
 			.map((line) => line.split('|').map((cell) => cell.trim()))
 			.filter((cells) => cells.includes(label));
 		expect(rows).toHaveLength(1);
-		return rows[0].at(-2)!;
+		return rows[0].slice(1, -1);
 	};
+	/** The last cell of the table row for `label`, which says what to do. */
+	const nextStep = (file: string, label: string) => row(file, label).at(-1)!;
 
 	it.each([
 		[
@@ -1072,9 +1131,21 @@ describe('export-skills', () => {
 		);
 
 		it('should say that INTERNAL_ERROR can be an error in the code', () => {
-			expect(nextStep(file, '`INTERNAL_ERROR`')).toMatch(
-				/^Read `error(?:Details)?\.message` and fix the code if that is the cause\./,
+			const [, cause, step] = row(file, '`INTERNAL_ERROR`');
+			expect(cause).toMatch(
+				/^An error in the code itself, such as a TypeError,/,
 			);
+			expect(step).toMatch(
+				/^Read `error(?:Details)?\.message` and fix the code if that is the cause\. A TypeError often means that `await` is missing before an `api` call\./,
+			);
+		});
+
+		it('should say what to check for EXECUTION_ERROR', () => {
+			const step = nextStep(file, '`EXECUTION_ERROR`');
+			expect(step).toMatch(
+				/ Otherwise, check the method name, the parameters and the syntax$/,
+			);
+			expect(step).not.toContain('await');
 		});
 
 		it('should lead from a missing key to the access key section', () => {

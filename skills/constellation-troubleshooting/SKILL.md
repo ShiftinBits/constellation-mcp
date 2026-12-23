@@ -52,7 +52,7 @@ If Constellation has never been set up here, use the `constellation-get-started`
 
 **No key at all:** this appears as `EXECUTION_ERROR` with the message "Configuration not initialized". The fix is the same.
 
-**Reopen the assistant after every new key.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app, then come back to this conversation.
+**Reopen the assistant after every new key.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps.
 
 - On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored. There, the user runs `source ~/.profile` first, or logs out and in again.
 - If the error comes back, compare the last four characters in `error.guidance[0]`. If they are still the old ones, the app was started from an old environment, so repeat this step.
