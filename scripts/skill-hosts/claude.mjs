@@ -32,7 +32,7 @@ const REJECTED_KEY = 'Any other `AUTH_ERROR`';
 const CUSTOM_ADDRESS =
 	'`AUTH_ERROR` with `Custom address` in `error.guidance[0]`';
 const CUSTOM_ADDRESS_LINE =
-	'✗ AUTH_ERROR · This project sends requests to <the address in that line> · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, then reopen Claude Code from a new terminal';
+	'✗ AUTH_ERROR · This project sends requests to <the address in that line> · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server in one terminal, then reopen Claude Code from that same terminal';
 // The server may find the new key by itself. If not, Claude Code still passes
 // on the environment it was started with
 const NEW_KEY =
@@ -495,10 +495,19 @@ allowed-tools: ${TOOL}`,
 When you report an error to the user, start with \`${BRAND} · <topic>\` and put the error on one line as \`✗ CODE · headline · next step\`, for example \`✗ API_UNREACHABLE · Constellation's API can't be reached · check your network\`. Write every CLI command with its \`const\` shorthand (\`const auth\`, \`const index\`), even where the error guidance spells out \`constellation\`.`,
 			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply, in this order. Skip any that are already done. Where a step says to ask, wait for the user's answer before you act.
 
+**If \`constellation.json\` already exists, check its \`apiUrl\` first.** If that names a server other than \`https://api.constellationdev.io\`, the access key is sent there, including one that is already set. Before you do anything else, show the user the address and ask whether they trust it. Show only the scheme, host and port, because the rest can hold a password. You don't need to ask if \`CONSTELLATION_API_URL\` already names the same server in your own shell: the user chose it, so go on as if they trust it.
+
+- **If they don't trust it**, stop the setup. If \`CONSTELLATION_ACCESS_KEY\` is set and the \`code_intel\` tool has already been called in this project, the key has already been sent there: see "Access key and permissions" below.
+- **If they trust it**, follow the steps with these changes:
+  - Step 2: don't suggest \`constellation auth\` or the **Sign in** button. The key must come from that server, so one that was set without \`CONSTELLATION_API_URL\` may be the wrong one: see "Access key and permissions" below.
+  - Step 3: skip it. \`constellation init\` writes the file again without \`apiUrl\`, which moves the project to the default service.
+  - Step 4: skip it only if \`CONSTELLATION_API_URL\` also names that server already. Otherwise, ask the user to set \`CONSTELLATION_API_URL\` to the value of \`apiUrl\`, together with the key, in one terminal, and to start Claude Code from that same terminal. They shouldn't set them in a shell profile, because they apply to all their projects.
+  - Step 6: the CLI ignores \`apiUrl\` in the file and reads only \`CONSTELLATION_API_URL\`. Check in your own shell that it names the same server before you index. If it doesn't, the index goes to another server, usually the default service, so go back to step 4.
+
 1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
 2. Check in your own shell whether \`CONSTELLATION_ACCESS_KEY\` is set, without printing its value: \`test -n "$CONSTELLATION_ACCESS_KEY" && echo set\`, or \`Test-Path Env:CONSTELLATION_ACCESS_KEY\` in PowerShell. If it is set, the user has signed in before. Otherwise, ask the user to run \`constellation auth\` in their own terminal.
 3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on. If it existed before and has changed, restart the MCP server, unless step 4 has the user reopen Claude Code.
-4. If the variable was already set in step 2, skip this step. Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Do this even if the \`code_intel\` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet. See "Access key and permissions" below.
+4. Skip this step only if the variable was already set in step 2 and the \`code_intel\` tool doesn't report \`[MISSING]\` in \`error.guidance[0]\`. Call the tool to find out. If \`constellation.json\` is new, pass the absolute path of the project root as \`cwd\`. Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. If the variable wasn't set in step 2, do this even if the \`code_intel\` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet. See "Access key and permissions" below.
 5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
 6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 

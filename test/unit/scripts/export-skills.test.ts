@@ -369,7 +369,7 @@ describe('export-skills', () => {
 					/^1\. Ask before installing .*/,
 					/2\. Check in your own shell whether `CONSTELLATION_ACCESS_KEY` is set, without printing its value: .* If it is set, the user has signed in before\. Otherwise, ask the user to run `const auth` in their own terminal\./,
 					/3\. Ask the user to run `const init` .*/,
-					/4\. If the variable was already set in step 2, skip this step\. Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. See "Access key and permissions" below\./,
+					/4\. Skip this step only if .* Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* If the variable wasn't set in step 2, do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. See "Access key and permissions" below\./,
 					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
 					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
 				]
@@ -390,7 +390,7 @@ describe('export-skills', () => {
 		expect(steps[1]).toMatch(/`constellation auth`/);
 		expect(steps[2]).toMatch(/`constellation init`/);
 		expect(steps[3]).toMatch(
-			/^If the variable was already set in step 2, skip this step\. Otherwise, ask the user to reopen the assistant, even if the `\w+` tool already works\. You do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
+			/^Skip this step only if .* Otherwise, ask the user to reopen the assistant, .* If the variable wasn't set in step 2, do this even if the `\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(steps[4]).toMatch(/^Ask before committing /);
 		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
@@ -519,14 +519,51 @@ describe('export-skills', () => {
 						section,
 					)!;
 				expect(custom).toMatch(
-					/ show the user that address and ask whether they trust it\. If they don't, stop there\./,
+					/ a server other than the default Constellation API\. .* show the user that address and ask whether they trust it\.$/m,
+				);
+				expect(custom).toMatch(
+					/^\*\*If they don't trust it\*\*, stop there and don't suggest a key\./m,
 				);
 				expect(custom).toMatch(/^- Don't suggest `\w+ auth`: /m);
-				expect(custom).toMatch(
-					/^- The key must come from that server\. .*set `CONSTELLATION_ACCESS_KEY` to it .*reopen the assistant\b/m,
-				);
 				expect(custom).not.toMatch(/\brun `\w+ auth`/);
 				expect(rest).toMatch(/^1\. Ask the user to run `\w+ auth`/m);
+			});
+
+			it('should say that the key was already sent to an address the user does not trust', () => {
+				const [, untrusted] =
+					/^\*\*If they don't trust it\*\*, (.*?)^\*\*If they trust it\*\*/ms.exec(
+						section,
+					)!;
+				// With [MISSING], nothing was sent
+				expect(untrusted).toMatch(
+					/ If the line says `\[OK\]` or `\[INVALID\]`, also tell them:$/m,
+				);
+				expect(untrusted).toMatch(
+					/^- .*`CONSTELLATION_ACCESS_KEY` has already been sent to that address\. .* revoke it in the Constellation web app and create a new one\.$/m,
+				);
+				expect(untrusted).toMatch(
+					/^- They shouldn't use Constellation in this project until `apiUrl` in `constellation\.json` is removed or corrected\b.*the new key goes there as well\.$/m,
+				);
+			});
+
+			it('should give the same advice for a server set in CONSTELLATION_API_URL', () => {
+				const [trusted] = /^\*\*If they trust it\*\*, .*$/m.exec(section)!;
+				expect(trusted).toMatch(
+					/ also applies if `CONSTELLATION_API_URL` is set to another server\b.* doesn't say `Custom address` then, and you don't need to ask\b/,
+				);
+				expect(section.indexOf(trusted)).toBeLessThan(
+					section.search(/^- Don't suggest `\w+ auth`: /m),
+				);
+			});
+
+			it('should have the key for a custom address set in one terminal only', () => {
+				const [key] = /^- The key must come from that server\..*$/m.exec(
+					section,
+				)!;
+				expect(key).toMatch(
+					/ set `CONSTELLATION_ACCESS_KEY` to it only in the terminal they start the assistant from for this project, then to reopen the assistant from that same terminal\./,
+				);
+				expect(key).toMatch(/ shouldn't set it in a shell profile: /);
 			});
 
 			it('should say to replace a rejected key, which is not the default', () => {
@@ -576,13 +613,98 @@ describe('export-skills', () => {
 			expect(step).toContain(
 				'`test -n "$CONSTELLATION_ACCESS_KEY" && echo set`, or `Test-Path Env:CONSTELLATION_ACCESS_KEY` in PowerShell',
 			);
-			expect(step).toMatch(
-				/If it is set, .*\. Otherwise, ask the user to run `\w+ auth`/,
+			const [, isSet] =
+				/ If it is set, (.*?)\. Otherwise, ask the user to run `\w+ auth`/.exec(
+					step,
+				)!;
+			expect(isSet).toBe(
+				host === 'claude'
+					? 'the user has signed in before'
+					: 'the user has signed in before, so skip the rest of this step',
 			);
 			// Any other command here could print the key
 			expect(step.match(/`[^`]*\$[^`]*`/g)).toHaveLength(1);
 		},
 	);
+
+	describe.each([
+		['agent-plugin', 'constellation-get-started', 'error'],
+		['codex', 'get-started', 'errorDetails'],
+		['claude', 'constellation-troubleshooting', 'error'],
+	])('setup steps in %s %s', (host, skill, error) => {
+		let intro: string;
+		let steps: string[];
+
+		beforeEach(() => {
+			run('--host', host, '--out', out);
+			const text = read(`${skill}/SKILL.md`);
+			const setup =
+				host === 'claude'
+					? /^## First-time setup\n(.*?)^## /ms.exec(text)![1]
+					: text;
+			[intro, ...steps] = setup.split(/^\d\. /m);
+		});
+		/** What changes in a step for a custom address the user trusts. */
+		const change = (step: number) =>
+			new RegExp(`^  - Step ${step}: (.*)$`, 'm').exec(intro)![1];
+
+		it('should ask about a custom address before the first step', () => {
+			expect(intro).toMatch(
+				/^\*\*If `constellation\.json` already exists, check its `apiUrl` first\.\*\* .* a server other than `https:\/\/api\.constellationdev\.io`, .* Before you do anything else, show the user the address and ask whether they trust it\. Show only the scheme, host and port\b/m,
+			);
+			expect(intro).not.toMatch(/\bask the user to run\b/i);
+			expect(steps[1]).toMatch(/\bask the user to run `\w+ auth`/);
+		});
+
+		it('should not ask again once the user has set CONSTELLATION_API_URL', () => {
+			expect(intro).toMatch(
+				/ don't need to ask if `CONSTELLATION_API_URL` already names the same server in your own shell: .* go on as if they trust it\.$/m,
+			);
+		});
+
+		it('should ask about the address even if a key is already set', () => {
+			expect(intro).toMatch(
+				/ the access key is sent there, including one that is already set\./,
+			);
+		});
+
+		it('should stop at an untrusted address and say where a sent key is covered', () => {
+			expect(intro).toMatch(
+				/^- \*\*If they don't trust it\*\*, stop the setup\. If `CONSTELLATION_ACCESS_KEY` is set and the `\w+` tool has already been called in this project, the key has already been sent there: see "Access key and permissions" /m,
+			);
+		});
+
+		it('should not sign in or run init for a custom address', () => {
+			expect(change(2)).toMatch(
+				/^don't suggest `\w+ auth`.* The key must come from that server\b.*see "Access key and permissions" /,
+			);
+			expect(change(3)).toMatch(
+				/^skip it\. `\w+ init` writes the file again without `apiUrl`, /,
+			);
+		});
+
+		it('should set the address and the key in one terminal, not in a profile', () => {
+			expect(change(4)).toMatch(
+				/ set `CONSTELLATION_API_URL` to the value of `apiUrl`, together with the key, in one terminal, and to start .* from that same terminal\. They shouldn't set them in a shell profile\b/,
+			);
+		});
+
+		it('should check CONSTELLATION_API_URL before it indexes for a custom address', () => {
+			expect(change(6)).toMatch(
+				/^the CLI ignores `apiUrl` in the file and reads only `CONSTELLATION_API_URL`\. Check in your own shell that it names the same server before you index\./,
+			);
+			expect(steps[5]).toMatch(/^Ask before running `\w+ index --wait`/);
+		});
+
+		it('should skip the reopening only if the server has the key too', () => {
+			expect(steps[3]).toContain(
+				`Skip this step only if the variable was already set in step 2 and the \`${host === 'claude' ? CLAUDE_TOOL : host === 'codex' ? 'mcp__constellation__code_intel' : 'code_intel'}\` tool doesn't report \`[MISSING]\` in \`${error}.guidance[0]\`.`,
+			);
+			expect(steps[3]).toMatch(
+				/ If `constellation\.json` is new, pass the absolute path of the project root as `cwd`\. Otherwise, ask the user to reopen /,
+			);
+		});
+	});
 
 	it.each([
 		['agent-plugin', 'constellation-get-started', 'the MCP server'],
@@ -629,21 +751,29 @@ describe('export-skills', () => {
 			),
 		].map(([, label, block]) => [
 			label,
+			/^API +(.*)$/m.exec(block)![1],
 			/^Auth +(.*)$/m.exec(block)![1],
 			/^✗ AUTH_ERROR · (.*?) · /m.exec(block)![1],
 		]);
 		expect(blocks).toEqual([
 			[
 				'`AUTH_ERROR` with `Custom address` in `error.guidance[0]`',
+				'· not checked',
 				'⚠ custom address',
 				expect.stringContaining('sends requests to'),
 			],
 			[
 				'`AUTH_ERROR` with `[MISSING]` in `error.guidance[0]`',
+				'· not checked',
 				'✗ missing',
 				'No usable access key was found',
 			],
-			['Any other `AUTH_ERROR`', '✗ error', "Your access key wasn't accepted"],
+			[
+				'Any other `AUTH_ERROR`',
+				'✓ ok',
+				'✗ error',
+				"Your access key wasn't accepted",
+			],
 		]);
 	});
 
@@ -665,6 +795,36 @@ describe('export-skills', () => {
 			],
 			['Any other `AUTH_ERROR`', "Your access key wasn't accepted"],
 		]);
+	});
+
+	// The cases overlap, so their order only counts with this rule
+	it.each([
+		['agent-plugin', 'constellation-status', 'Use the first row that fits.'],
+		['codex', 'status', 'Use the first row that fits.'],
+		['codex', 'diagnose', 'Use the first row that fits.'],
+		['claude', 'status', 'using the first row that fits:'],
+		['claude', 'diagnose', 'use the first one that fits:'],
+		['claude', 'impact', 'using the first one that fits:'],
+	])('should use the first case that fits in %s %s', (host, skill, rule) => {
+		run('--host', host, '--out', out);
+		expect(read(`${skill}/SKILL.md`)).toContain(rule);
+	});
+
+	it('should have the key for a custom address set in one terminal in every claude report', () => {
+		run('--host', 'claude', '--out', out);
+		let found = 0;
+		for (const skill of HOST_SKILLS.claude) {
+			for (const [line] of read(`${skill}/SKILL.md`).matchAll(
+				/^.*✗ .* sends requests to .*$/gm,
+			)) {
+				found += 1;
+				expect(line).toMatch(
+					/ in one terminal, then reopen Claude Code from that same terminal\b/,
+				);
+			}
+		}
+		// Status, diagnose and four other commands
+		expect(found).toBeGreaterThanOrEqual(6);
 	});
 
 	it('should say how to pick up a new key in every claude report', () => {
@@ -1076,7 +1236,7 @@ describe('export-skills', () => {
 				)!;
 			expect(lines.trim().split('\n')).toEqual([
 				expect.stringMatching(
-					/^- `AUTH_ERROR` with `Custom address` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · .* · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server,/,
+					/^- `AUTH_ERROR` with `Custom address` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · .* · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server in one terminal, /,
 				),
 				expect.stringMatching(
 					/^- `AUTH_ERROR` with `\[MISSING\]` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · No usable access key was found · const auth,/,
@@ -1253,6 +1413,8 @@ describe('export-skills', () => {
 				/\bits `const` shorthand \(`const auth`, `const index`\)/,
 				/✗ .* · const auth\b/, // a line of a report to the user
 				/^- Don't suggest `\w+ auth`: it signs in to the default /,
+				/^ {2}- Step 2: don't suggest `\w+ auth`(?= or the |\. The key must come from that server\b)/,
+				/^ {2}- Step 3: skip it\. `\w+ init` writes the file again without `apiUrl`, /,
 				/^- The old last four .* `\w+ auth` only updates the variable /,
 			];
 			let found = 0;
@@ -1427,6 +1589,12 @@ describe('export-skills', () => {
 				);
 			},
 		);
+
+		it('should check the address first for AUTH_EXPIRED', () => {
+			expect(nextStep(file, '`AUTH_EXPIRED`')).toMatch(
+				/^If `error(?:Details)?\.guidance\[0\]` says `Custom address`, first see "Access key and permissions" .*\. Otherwise, ask the user to run /,
+			);
+		});
 
 		it('should name both causes of AUTH_ERROR and check the address first', () => {
 			const [, cause, step] = row(file, '`AUTH_ERROR`');

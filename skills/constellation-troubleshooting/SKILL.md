@@ -49,10 +49,17 @@ If Constellation has never been set up here, use the `constellation-get-started`
 - `[INVALID]`: the `CONSTELLATION_ACCESS_KEY` environment variable is set, but its value doesn't have the form of a key.
 - `[OK]`: the key has the right form, but it was rejected. The line says whether it came from the variable or from the file, and shows the last four characters of that key: note them before you start.
 
-If the line also says `Custom address`, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it. If they don't, stop there. If they do:
+If the line also says `Custom address`, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it.
+
+**If they don't trust it**, stop there and don't suggest a key. If the line says `[OK]` or `[INVALID]`, also tell them:
+
+- The value of `CONSTELLATION_ACCESS_KEY` has already been sent to that address. If it is a Constellation key, they should revoke it in the Constellation web app and create a new one.
+- They shouldn't use Constellation in this project until `apiUrl` in `constellation.json` is removed or corrected: see "Project configuration". Otherwise, the new key goes there as well.
+
+**If they trust it**, the advice below applies. It also applies if `CONSTELLATION_API_URL` is set to another server in your own shell. The line doesn't say `Custom address` then, and you don't need to ask, because the user chose that address.
 
 - Don't suggest `constellation auth`: it signs in to the default Constellation service, and it replaces the key that the user's other projects need.
-- The key must come from that server. Ask the user to set `CONSTELLATION_ACCESS_KEY` to it in the environment the assistant starts from, then to reopen the assistant, as described below.
+- The key must come from that server. Ask the user to set `CONSTELLATION_ACCESS_KEY` to it only in the terminal they start the assistant from for this project, then to reopen the assistant from that same terminal. They shouldn't set it in a shell profile: the variable applies to all their projects, so the key would also be sent to the default Constellation API, and fail there.
 
 For the default address:
 
