@@ -4,6 +4,7 @@ import {
 	ResourceNotFoundError,
 	ResourceTemplate,
 } from '@modelcontextprotocol/server';
+import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills';
 import { getCodeModeGuide, GUIDE_SECTIONS } from './config/code-mode-guide.js';
 import { getServerInstructions } from './config/server-instructions.js';
 import { registerQueryCodeGraphTool } from './tools/query-code-graph-tool.js';
@@ -19,7 +20,10 @@ import { Metrics } from './utils/metrics.js';
  * caches may keep them for an hour. A cache that outlives a restart can keep
  * serving the pre-upgrade results for up to that hour.
  */
-const STATIC_CACHE_HINT: CacheHint = { ttlMs: 3_600_000, cacheScope: 'public' };
+export const STATIC_CACHE_HINT: CacheHint = {
+	ttlMs: 3_600_000,
+	cacheScope: 'public',
+};
 
 /** Every per-method type summary, served together at constellation://types/api. */
 const API_TYPES = Object.values(METHOD_SUMMARIES).join('\n\n');
@@ -27,6 +31,8 @@ const API_TYPES = Object.values(METHOD_SUMMARIES).join('\n\n');
 export interface BuildServerOptions {
 	/** Server version reported to clients. */
 	version: string;
+	/** Agent skills to serve. Without them no skills capability is advertised. */
+	skills?: SkillsExtension;
 }
 
 /**
@@ -34,9 +40,13 @@ export interface BuildServerOptions {
  * plus the type, guide and metrics resources. Used as the `serveStdio`
  * factory, which may call it more than once per connection (a discarded
  * modern probe followed by a legacy instance), so registration must stay
- * cheap and idempotent; shared state lives in the configCache/Metrics singletons.
+ * cheap and idempotent; shared state lives in the configCache/Metrics singletons
+ * and in the already loaded `skills`.
  */
-export function buildServer({ version }: BuildServerOptions): McpServer {
+export function buildServer({
+	version,
+	skills,
+}: BuildServerOptions): McpServer {
 	// Instructions are returned via server/discover (2026-07-28) or initialize (legacy)
 	// This provides AI guidance without exposing user-facing prompts
 	const server = new McpServer(
@@ -52,6 +62,7 @@ export function buildServer({ version }: BuildServerOptions): McpServer {
 				'resources/list': STATIC_CACHE_HINT,
 				'resources/templates/list': STATIC_CACHE_HINT,
 			},
+			...(skills ? { extensions: [skills] } : {}),
 		},
 	);
 

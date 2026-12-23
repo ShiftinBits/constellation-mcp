@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Agent skills in `skills/`, shipped in the package: impact analysis, dependency analysis, dead
+  code, architecture overview, status, troubleshooting and first-time setup. The server can serve
+  them through the MCP skills extension. This is off by default: `--skills` turns it on, and
+  `--no-skills` turns it off and wins if both are given.
+- `scripts/export-skills.mjs` generates each plugin's copies of the skills, and checks them with
+  `--check`.
+- Failed `code_intel` calls now have `errorDetails` in `structuredContent`: the whole `error` object
+  of the text content, with `code`, `guidance` and `context`. Some clients, such as Codex, show the
+  model only the structured part, which had just the message. `error` is still the message string.
 - Per-method type summaries and the Code Mode guide now document the optional edge provenance
   fields on `traceSymbolUsage` direct usages, `getCallGraph` callers/callees and `impactAnalysis`
   dependents: `resolvedBy` (how the edge was resolved, from `lsp` down to a bare `name` match) and
@@ -17,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated `@modelcontextprotocol/server` to 2.6.0.
 - `api.getCallGraph` inline help, per-method type summary (`constellation://types/api/getCallGraph`),
   and Code Mode guide examples now use the canonical `direction: 'incoming' | 'outgoing' | 'both'`
   enum exclusively. Deprecated values `'callers'` and `'callees'` continue to work end-to-end
@@ -28,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `api.getCapabilities()` no longer reports `isIndexed: true` (with every feature enabled) for a
   registered but never-indexed branch. A successful architecture overview with 0 files now returns
   `isIndexed: false` and the `constellation index` guidance, matching Core's definition.
+- `api.getCapabilities()` no longer reports a failed check, such as a query timeout, as "Project not
+  indexed". `limitations` now says "Unable to check capabilities" with the error from the API. The
+  `suggestedCode` of `PROJECT_NOT_INDEXED` returns `limitations` instead of always saying "Project not
+  indexed".
 - `api.getCapabilities()` now returns `lastIndexedAt` for indexed projects. It was read from the
   overview payload, where Core never sets it, instead of the response metadata.
 

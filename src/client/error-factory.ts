@@ -303,7 +303,7 @@ export function createStructuredError(
 			errorDetails.suggestedCode = `// Check project capabilities first:
 const caps = await api.getCapabilities();
 if (!caps.isIndexed) {
-  return { error: "Project not indexed", action: "Run: constellation index" };
+  return { limitations: caps.limitations };
 }`;
 			errorDetails.alternativeApproach = {
 				tool: 'Glob',

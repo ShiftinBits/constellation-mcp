@@ -38,7 +38,10 @@ import {
 	MAX_EXECUTION_TIMEOUT_MS,
 	MIN_EXECUTION_TIMEOUT_MS,
 } from '../constants/index.js';
-import type { McpErrorResponse } from '../types/mcp-errors.js';
+import type {
+	McpErrorResponse,
+	McpStructuredError,
+} from '../types/mcp-errors.js';
 import {
 	buildUsageEvent,
 	isUsageTrackingEnabled,
@@ -79,6 +82,7 @@ interface SchemaCompliantOutput {
 		warnings: string[];
 	};
 	error?: string;
+	errorDetails?: McpStructuredError;
 	[x: string]: unknown;
 }
 
@@ -124,6 +128,10 @@ function toSchemaCompliantOutput(
  * Transform an McpErrorResponse to SchemaCompliantOutput for error structuredContent.
  * Allows LLMs to access error state without parsing JSON from text content.
  *
+ * Some clients, such as Codex, show the model only structuredContent, so
+ * `errorDetails` repeats the whole `error` object of the text item. `error`
+ * stays the message string, because clients may already read it that way.
+ *
  * Note: the MCP SDK (v2) only validates structuredContent against
  * outputSchema on success results; when isError is true it skips
  * validation, so this content passes through unchecked. We conform to
@@ -140,6 +148,7 @@ function toErrorStructuredContent(
 	return {
 		success: false,
 		error: errorResponse.error.message,
+		errorDetails: errorResponse.error,
 		...(timeoutBreakdown ? { timeoutBreakdown } : {}),
 	};
 }
@@ -414,6 +423,22 @@ export function registerQueryCodeGraphTool(server: McpServer): void {
 							})
 							.optional(),
 						error: z.string().optional(),
+						errorDetails: z
+							.object({
+								code: z.string(),
+								type: z.string(),
+								message: z.string(),
+								recoverable: z.boolean(),
+								guidance: z.array(z.string()),
+								// Validation errors add keys of their own
+								context: z.looseObject({}).optional(),
+								docs: z.string().optional(),
+								suggestedCode: z.string().optional(),
+								alternativeApproach: z
+									.object({ tool: z.string(), description: z.string() })
+									.optional(),
+							})
+							.optional(),
 					}),
 					HookOutputSchema,
 				])
