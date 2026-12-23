@@ -2,6 +2,8 @@
 
 Every code the `code_intel` tool can return in `error.code`.
 
+Ask the user every time before you run `constellation index`, and say that it runs `git pull` on the current branch. It indexes committed code only.
+
 ## Access
 
 | Code           | Cause                                                               | Fix                                                                                         |
@@ -20,21 +22,21 @@ Every code the `code_intel` tool can return in `error.code`.
 
 ## Project
 
-| Code                  | Cause                                                                                                             | Fix                                                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `PROJECT_NOT_INDEXED` | Constellation has no such project for this key: wrong `projectId`, wrong organization or never created            | Check `projectId` and the key's organization. Ask the user before running `constellation index` for the first time |
-| `BRANCH_NOT_FOUND`    | Reserved. A branch without an index returns empty results with `resultContext.reason` set to `branch_not_indexed` | Ask the user, then run `constellation index` on the branch                                                         |
-| `STALE_INDEX`         | Reserved. Compare `asOfCommit` in the response with the current commit instead                                    | Run `constellation index`                                                                                          |
+| Code                  | Cause                                                                                                             | Fix                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `PROJECT_NOT_INDEXED` | Constellation has no such project for this key: wrong `projectId`, wrong organization or never created            | Check `projectId` and the key's organization. For a first index, ask the user, then run `constellation index --wait` |
+| `BRANCH_NOT_FOUND`    | Reserved. A branch without an index returns empty results with `resultContext.reason` set to `branch_not_indexed` | Ask the user, then run `constellation index --wait` on the branch                                                    |
+| `STALE_INDEX`         | Reserved. Compare `asOfCommit` in the response with the current commit instead                                    | Ask the user, then run `constellation index`                                                                         |
 
 ## Query
 
-| Code                   | Cause                                                                 | Fix                                                                            |
-| ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `SYMBOL_NOT_FOUND`     | The symbol is misspelled, deleted or not in the index                 | Search with a shorter name with `api.searchSymbols()`, or index again          |
-| `FILE_NOT_FOUND`       | The path is wrong, or the file is not in the index                    | Use a path relative to the project root, or index again                        |
-| `TOOL_NOT_FOUND`       | The API doesn't offer this method                                     | See `api.listMethods()`. Update the MCP server if the method should exist      |
-| `VALIDATION_ERROR`     | A parameter is missing or invalid, or the code is too large           | See `api.help("methodName")`. `limit` can't be over 100                        |
-| `UNSUPPORTED_LANGUAGE` | The file's extension is not under `languages` in `constellation.json` | Query a file with a configured extension, or add the extension and index again |
+| Code                   | Cause                                                                 | Fix                                                                                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SYMBOL_NOT_FOUND`     | The symbol is misspelled, deleted or not in the index                 | Search with a shorter name with `api.searchSymbols()`. If the code is new, ask the user, then commit it and run `constellation index`                                                             |
+| `FILE_NOT_FOUND`       | The path is wrong, or the file is not in the index                    | Use a path relative to the project root. If the file is new, ask the user, then commit it and run `constellation index`                                                                           |
+| `TOOL_NOT_FOUND`       | The API doesn't offer this method                                     | See `api.listMethods()`. Update the MCP server if the method should exist                                                                                                                         |
+| `VALIDATION_ERROR`     | A parameter is missing or invalid, or the code is too large           | See `api.help("methodName")`. `limit` can't be over 100                                                                                                                                           |
+| `UNSUPPORTED_LANGUAGE` | The file's extension is not under `languages` in `constellation.json` | Query a file with a configured extension. Or ask the user, then add the extension, commit it and run `constellation index --full --wait`. Without `--full`, files that didn't change are left out |
 
 ## Execution
 

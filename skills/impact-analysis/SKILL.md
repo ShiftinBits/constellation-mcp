@@ -38,18 +38,18 @@ if (!filePath) {
   }
   target = { symbolId: exact[0].id };
 }
-return await api.impactAnalysis({ ...target, depth: 3, excludeTests: false });
+return await api.impactAnalysis({ ...target, depth: 3, excludeTests: false, excludeGenerated: false });
 ```
 
 If it returns `candidates`, there was no single exact match. Pick the right one, or ask the user, then run the analysis with that candidate's `id`:
 
 ```javascript
-return await api.impactAnalysis({ symbolId: "candidate-id", depth: 3, excludeTests: false });
+return await api.impactAnalysis({ symbolId: "candidate-id", depth: 3, excludeTests: false, excludeGenerated: false });
 ```
 
 An empty list means nothing in the index matches.
 
-Keep `excludeTests: false`. Test files are left out by default, which makes the test counts read 0.
+Keep `excludeTests: false` and `excludeGenerated: false`. Test files and generated files are left out by default, which makes the test counts read 0 and hides generated code that uses the symbol.
 
 ## Go wider
 
@@ -69,7 +69,8 @@ When `dependents.pagination.hasMore` is true, request the dependents again with 
 Before deleting code that looks unused, confirm that nothing refers to it:
 
 ```javascript
-return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/path/to/file.ts" });
+const symbolId = "symbol-id"; // `symbol.id` from the analysis
+return await api.traceSymbolUsage({ symbolId });
 ```
 
 `summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type. For an interface or type, check `directDependents` in the analysis above as well: no entry should have a `relationshipType` other than `IMPORTS`. An `IMPORTS` entry only shows that a file imports the symbol's file.
@@ -89,6 +90,8 @@ While `summary.pageInfo.hasMore` is true, run it again with `offset` raised by 1
 
 Then search the whole codebase for the symbol's name, including its own file. Check every file in the `directUsages` of all pages, every file in the `directDependents` of the analysis and everything else the search finds.
 
+When you move a whole file, there is no single symbol to trace. List the file's dependents as in "Go wider". Then search the whole codebase for the file's path, and for its name without the extension, because imports can be relative.
+
 ## Read the result
 
 The tool puts what the code returned under `result`. Start with the risk level, then check the rest:
@@ -103,7 +106,9 @@ The tool puts what the code returned under `result`. Start with the risk level, 
 | Public API exposure | `symbol.isExported`                                       | Outside consumers may break         |
 | Test exposure       | `summary.testFileCount` and `summary.productionFileCount` | Whether tests would catch a mistake |
 
-`breakingChangeRisk` is missing when the symbol isn't exported. Then take the level from `summary.impactedFileCount` and the file counts in the rule of thumb below.
+`breakingChangeRisk` is missing when the symbol isn't exported. Then count the `directDependents` whose `relationshipType` isn't `IMPORTS`, take the level from the file counts in the rule of thumb below, and give that number as the reason. An `IMPORTS` entry only shows that a file imports the symbol's file, so leave those entries out of the dependents you list. Say in the report that the scope and test counts include files that only import the symbol's file.
+
+A public method of an exported class is usually marked as not exported too. Code outside the project may still use it, so say that when you report on one.
 
 `directDependents` has one entry per file, however often that file uses the symbol. For a widely used symbol the list can be incomplete, and nothing in the result says so. `summary.directDependentCount` counts the same list.
 

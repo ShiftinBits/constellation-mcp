@@ -1,6 +1,6 @@
 ---
 name: architecture-overview
-description: Use to explain how a codebase is structured, or to get oriented in an unfamiliar project. Covers its size, languages, frameworks, most connected files and main packages. Triggers include "explain the architecture", "how is this project structured" and "what languages are used". Not for searching literal text.
+description: Use to explain how a codebase is structured, or to get oriented in an unfamiliar project. Covers its size, languages, most connected files and main packages. Triggers include "explain the architecture", "how is this project structured" and "what languages are used". Not for searching literal text.
 ---
 
 # Architecture Overview
@@ -21,11 +21,11 @@ If `metadata.totalFiles` is 0, the branch has not been indexed. Say so, and sugg
 
 The tool puts these fields under `result`:
 
-1. **Project**: `metadata.primaryLanguage`, the names in `metadata.frameworks`, `metadata.totalFiles` and `structure.symbols.total`
+1. **Project**: `metadata.primaryLanguage`, `metadata.totalFiles` and `structure.symbols.total`
 2. **Languages**: `language`, `fileCount` and `percentage` for each entry in `metadata.languages`
 3. **Symbols**: the ten most common kinds in `structure.symbols.byKind` with their counts, and `structure.symbols.exported`
-4. **Hotspots**: `path`, `incomingCount` and `outgoingCount` for each of `dependencies.internal.mostConnectedFiles`. These are the hub files
-5. **Packages**: `name` and `usageCount` for each of `dependencies.external.topPackages`
+4. **Hotspots**: `path`, `incomingCount` and `outgoingCount` for each of `dependencies.internal.mostConnectedFiles`. These are the hub files, and only the top five
+5. **Packages**: `name` and `usageCount` for each of `dependencies.external.topPackages`, which holds only the ten most used
 6. **Observations**, if useful: mostly functions or mostly classes, how the languages are split, or many connections through a few files
 
 Keep it short and easy to scan.

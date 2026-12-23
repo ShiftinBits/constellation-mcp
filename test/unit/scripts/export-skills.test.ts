@@ -338,10 +338,10 @@ describe('export-skills', () => {
 		// Each question has to be in the line of its own step
 		expect(text).toMatch(/^\d\. .*\bask\b.*\binstalling\b/im);
 		expect(text).toMatch(
-			/^\d\. .*\bask\b.*\bcommitting\b.*which branch is checked out/im,
+			/^\d\. .*\bask\b.*\bcommitting `constellation\.json` and any other files `constellation init` created\b.*which branch is checked out/im,
 		);
 		expect(text).toMatch(
-			/^\d\. .*\bask\b.*index` for the first time.*type annotations.*not the source files/im,
+			/^\d\. .*\bask\b.*index --wait`.*`git pull` on the current branch.*type annotations.*not the source files/im,
 		);
 	});
 
@@ -352,9 +352,11 @@ describe('export-skills', () => {
 			text,
 		)!;
 		expect(steps).toMatch(/^- install /m);
-		expect(steps).toMatch(/^- commit .*which branch is checked out/m);
 		expect(steps).toMatch(
-			/^- run .*index` for the first time.*type annotations.*not the source files/m,
+			/^- commit .*any other files `const init` created.*which branch is checked out/m,
+		);
+		expect(steps).toMatch(
+			/^- run `const index`, every time\..*`git pull` on the current branch\..*first index, use `const index --wait`.*type annotations.*not the source files/m,
 		);
 	});
 
@@ -366,11 +368,51 @@ describe('export-skills', () => {
 		run('--host', host, '--out', out);
 		const text = read(`${skill}/SKILL.md`);
 		expect(text).toMatch(
-			/^2\. If the project has never been indexed, ask the user before you run `\w+ index`\./m,
+			/^2\. If the project has never been indexed, ask the user, then run `\w+ index --wait` in the project root\./m,
 		);
 		expect(text).toMatch(
-			/ has no index yet\. Ask the user, then run `\w+ index` on that branch\.$/m,
+			/ has no index yet\. Ask the user, then run `\w+ index --wait` on that branch\.$/m,
 		);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting'],
+		['codex', 'troubleshooting'],
+		['claude', 'constellation-troubleshooting'],
+	])('should say what indexing does in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const [, section] = /^## Project and index\n\n(.*?)^## /ms.exec(
+			read(`${skill}/SKILL.md`),
+		)!;
+		expect(section).toMatch(
+			/^\*\*Before you run `\w+ index`:\*\* ask the user every time, .*`git pull` on the current branch\..*first index.*not the source files/,
+		);
+		expect(section).toMatch(
+			/^- It indexes committed code only\. It stops if there are uncommitted changes/m,
+		);
+		expect(section).toMatch(
+			/^- A first index or a full rebuild can take several minutes\. Without `--wait`, both return while the server is still working\./m,
+		);
+		expect(section).toMatch(
+			/^- If it stops at "Would you like to update now\?", run it again\.$/m,
+		);
+		expect(section).toMatch(/\brebuild with `\w+ index --full --wait`/);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+	])('should say what indexing does in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const [, step] = /^(5\. .*?)^6\. /ms.exec(read(`${skill}/SKILL.md`))!;
+		expect(step).toMatch(
+			/^ {3}- It indexes committed code only\. It stops if there are uncommitted changes/m,
+		);
+		expect(step).toMatch(
+			/^ {3}- A first index can take several minutes\. Without `--wait`/m,
+		);
+		expect(step).toMatch(/"Would you like to update now\?", run it again\.$/m);
+		expect(step).toMatch(/^ {3}- Ask again before every later run\./m);
 	});
 
 	it.each([
@@ -440,18 +482,66 @@ describe('export-skills', () => {
 		run('--host', host, '--out', out);
 		const text = read(`${skill}/SKILL.md`);
 		expect(text).toContain(
-			"`breakingChangeRisk` is missing when the symbol isn't exported. Then take the level from `summary.impactedFileCount`",
+			"`breakingChangeRisk` is missing when the symbol isn't exported. Then count the `directDependents` whose `relationshipType` isn't `IMPORTS`, take the level from ",
 		);
-		// The file counts of all three levels have to be in the same skill
-		expect(text).toMatch(/\bfewer than 5 files\b/);
-		expect(text).toMatch(/\b5 to 15\b/);
-		expect(text).toMatch(/\bmore than 15\b/);
+		// Each level has to come with its own count
+		if (skill === 'impact' && host === 'claude') {
+			expect(text).toContain(
+				'(fewer than 5 is low, 5 to 15 medium, more than 15 high)',
+			);
+		} else {
+			expect(text).toMatch(/^- \*\*Low\*\*: fewer than 5 files\b/m);
+			expect(text).toMatch(/^- \*\*Medium\*\*: 5 to 15 files\b/m);
+			expect(text).toMatch(/^- \*\*High\*\*: more than 15 files\b/m);
+		}
+		expect(text).toMatch(/\bleave (out the `IMPORTS`|those) entries\b/);
+		expect(text).toContain(
+			"the scope and test counts include files that only import the symbol's file",
+		);
+		expect(text).toMatch(
+			/public method of an exported class is usually marked as not exported too.*outside the project may still use it/i,
+		);
 	});
 
 	it('should leave out empty recommendations in claude impact', () => {
 		run('--host', 'claude', '--out', out);
 		expect(read('impact/SKILL.md')).toMatch(
 			/^- \*\*Recommendations\*\*: leave the heading out when there are none$/m,
+		);
+	});
+
+	it('should say that the dependents can be incomplete in claude impact', () => {
+		run('--host', 'claude', '--out', out);
+		expect(read('impact/SKILL.md')).toMatch(
+			/^- \*\*Dependents\*\*: one entry per file\. .* can be incomplete, so say that\./m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'dead-code'],
+		['codex', 'unused'],
+		['claude', 'unused'],
+	])('should say what was not checked in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(
+			/^- Test files\n- Entry points: `\{index,main,server,cli,app,start\}\.\{ts,js,mjs,cjs\}` .*`bin\/`.*\n- Everything in folders .*`tools\/`.*`filters\/`$/m,
+		);
+		expect(text).toMatch(/no unused exports in the files that were checked/i);
+		expect(text).not.toMatch(/congratulate|No unused exports found/i);
+	});
+
+	it.each([
+		['agent-plugin', 'dead-code'],
+		['codex', 'unused'],
+		['claude', 'unused'],
+	])('should report only what the result tells in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		// Core sends the same reason and confidence for every symbol
+		expect(text).not.toMatch(/\bconfidence\b|<reason>|`reason`|\breasons\b/);
+		expect(text).toMatch(
+			/^1\. \*\*Summary\*\*.*(only when `pagination\.hasMore` is false|`pagination\.hasMore` is true, leave out the counts per kind)/m,
 		);
 	});
 
@@ -466,6 +556,13 @@ describe('export-skills', () => {
 			'api.findCircularDependencies({ filePath, maxCycleLength: 6 })',
 		);
 		expect(text).toMatch(/^4\. \*\*Cycles\*\*.*no cycles of up to 6 files/m);
+		expect(text).toMatch(
+			/^4\. \*\*Cycles\*\*.*If there are 50, say that there may be more$/m,
+		);
+		expect(text).toMatch(
+			/^A search returns at most 50 cycles, the longest first/m,
+		);
+		expect(text).toMatch(/^1\. .*count each file and package once$/m);
 		expect(text).not.toContain('✓ none');
 		expect(text).toMatch(
 			/asks specifically about circular dependencies, .*once more with `maxCycleLength: 10`\. Then say "up to 10 files"/,
@@ -486,22 +583,70 @@ describe('export-skills', () => {
 			}
 		});
 
+		it('should not mention frameworks, which are never detected', () => {
+			for (const file of markdown()) {
+				expect(read(file)).not.toMatch(
+					/metadata\.frameworks|<frameworks>|languages, frameworks/,
+				);
+			}
+		});
+
+		it('should ask the user before each command that indexes', () => {
+			let found = 0;
+			for (const file of markdown()) {
+				for (const line of read(file).split('\n')) {
+					// The overview only suggests the command to the user, and the
+					// other two have "ask the user" elsewhere
+					if (
+						/\bsuggest running `|^\*\*Before you run `\w+ index`:\*\* ask the user every time|^- run `\w+ index`, every time/.test(
+							line,
+						)
+					) {
+						continue;
+					}
+					// Each command needs its own question
+					const parts = line.split(
+						/\b(?:run|running|rebuild with) `\w+ index\b/i,
+					);
+					for (const before of parts.slice(0, -1)) {
+						found += 1;
+						expect(`${file}: ${before}`).toMatch(/\bask\b/i);
+					}
+				}
+			}
+			// Troubleshooting and its error reference are part of every host
+			expect(found).toBeGreaterThanOrEqual(12);
+		});
+
 		it('should have the user run the commands that ask questions', () => {
+			// Everything a skill may say about the two commands. Any other
+			// wording could make the agent run them
+			const allowed = [
+				/\bDon't run `\w+ auth` or `\w+ init` yourself\./,
+				/\bafter running `\w+ auth`/,
+				/\bfiles `\w+ init` created\b/,
+				/\(written with the CLI's `const` shorthand, as in `const auth`\)/,
+				/\bits `const` shorthand \(`const auth`, `const index`\)/,
+				/✗ .* · const auth\b/, // a line of a report to the user
+			];
 			let found = 0;
 			for (const file of markdown()) {
 				for (const [line] of read(file).matchAll(
-					/^.*\brun `\w+ (?:auth|init)`.*$/gim,
+					/^.*\b(?:constellation|const) (?:auth|init)\b.*$/gim,
 				)) {
-					const rest = line
-						.replace(
+					const rest = allowed.reduce(
+						(text, pattern) => text.replace(pattern, ''),
+						line.replace(
 							/\bask the user to run `\w+ (?:auth|init)` in their own terminal\b/gi,
 							() => {
 								found += 1;
 								return '';
 							},
-						)
-						.replace(/\bDon't run `\w+ auth` or `\w+ init` yourself\./, '');
-					expect(`${file}: ${rest}`).not.toMatch(/\brun `\w+ (?:auth|init)`/i);
+						),
+					);
+					expect(`${file}: ${rest}`).not.toMatch(
+						/\b(?:constellation|const) (?:auth|init)\b/i,
+					);
 				}
 			}
 			// Troubleshooting alone has three, and its error reference five
@@ -540,7 +685,9 @@ describe('export-skills', () => {
 			.filter((cells) => cells.includes(label));
 		expect(rows).toHaveLength(1);
 		// The last cell of the row says what to do
-		expect(rows[0].at(-2)).toMatch(/\bask the user\b.*\brun.* `\w+ index`/i);
+		expect(rows[0].at(-2)).toMatch(
+			/\bask the user, then run `\w+ index --wait`/i,
+		);
 	});
 
 	it.each([

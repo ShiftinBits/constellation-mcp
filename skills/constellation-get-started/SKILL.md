@@ -12,8 +12,12 @@ Don't run `constellation auth` or `constellation init` yourself. Both can ask qu
 1. Ask before installing the CLI globally with `npm install -g @constellationdev/cli`. If the user would rather not, run it on demand with `npx @constellationdev/cli`.
 2. To sign in, ask the user to run `constellation auth` in their own terminal. It stores the access key in the `CONSTELLATION_ACCESS_KEY` environment variable. A valid key starts with `ak:`.
 3. Ask the user to run `constellation init` in their own terminal, in the project root. It asks for the project ID, which is in the Constellation web app. Check that `constellation.json` exists before you go on.
-4. Ask before committing `constellation.json`, and say which branch is checked out.
-5. Ask before running `constellation index` for the first time. Say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves. It needs a clean working tree and the branch named in `constellation.json`.
+4. Ask before committing `constellation.json` and any other files `constellation init` created, and say which branch is checked out. Uncommitted files stop the next step.
+5. Ask before running `constellation index --wait`. Say that it runs `git pull` on the current branch, and that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
+   - It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`.
+   - A first index can take several minutes. Without `--wait`, the command returns while the server is still working.
+   - If it stops at "Would you like to update now?", run it again.
+   - Ask again before every later run. Those need no `--wait`, unless you rebuild everything with `constellation index --full --wait`.
 6. Restart the MCP server so it picks up the new key.
 7. Check the setup with the `constellation-status` skill.
 

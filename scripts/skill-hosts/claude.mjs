@@ -59,7 +59,7 @@ ${content('Get the overview')}
 
 ${layout(
 	'architecture',
-	'<primaryLanguage> · <frameworks> · <totalFiles> files · <symbols.total> symbols',
+	'<primaryLanguage> · <totalFiles> files · <symbols.total> symbols',
 	'Languages',
 	'  • <language> · <fileCount> files · <percentage>%',
 	'Symbols',
@@ -110,10 +110,12 @@ ${layout(
 	'Cycles       ✓ no cycles of up to 6 files',
 )}
 
-1. **Summary**: count of internal vs external dependencies, on the line under the brand line
+1. **Summary**: count of internal vs external dependencies, on the line under the brand line. Both lists can name the same one several times, so count each file and package once
 2. **Internal**: each entry in \`dependencies.directDependencies\` with a \`filePath\`, and its \`importedSymbols\`
 3. **External**: the names in \`dependencies.packages\`
-4. **Cycles**: \`✓ no cycles of up to 6 files\`, or for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`)
+4. **Cycles**: \`✓ no cycles of up to 6 files\`, or for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If there are 50, say that there may be more
+
+Direct imports come in one response, while the indirect ones in \`dependencies.transitiveDependencies\` go two levels deep and stop at 500 files.
 
 ${content('Longer cycles')}
 
@@ -192,9 +194,10 @@ ${layout(
 )}
 
 - **Symbol**: name, kind and location from \`symbol\`
-- **Risk**: \`breakingChangeRisk.riskLevel\` as a glyph and an uppercase word: \`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`, with the rationale from \`breakingChangeRisk.factors\`. \`breakingChangeRisk\` is missing when the symbol isn't exported. Then take the level from \`summary.impactedFileCount\` (fewer than 5 files is low, 5 to 15 medium, more than 15 high) and give that count as the rationale
-- **Scope**: \`summary.impactedFileCount\`, \`summary.directDependentCount\` and \`symbol.isExported\`
+- **Risk**: \`breakingChangeRisk.riskLevel\` as a glyph and an uppercase word: \`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`, with the rationale from \`breakingChangeRisk.factors\`. \`breakingChangeRisk\` is missing when the symbol isn't exported. Then count the \`directDependents\` whose \`relationshipType\` isn't \`IMPORTS\`, take the level from that number (fewer than 5 is low, 5 to 15 medium, more than 15 high) and give it as the rationale. A public method of an exported class is usually marked as not exported too: say that code outside the project may still use it
+- **Scope**: \`summary.impactedFileCount\`, \`summary.directDependentCount\` and \`symbol.isExported\`. When the symbol isn't exported, say that the scope and test counts include files that only import the symbol's file
 - **Tests**: \`summary.testFileCount\` and \`summary.productionFileCount\`
+- **Dependents**: one entry per file. For a widely used symbol the list can be incomplete, so say that. When the symbol isn't exported, leave out the \`IMPORTS\` entries, which only show that a file imports the symbol's file
 - **Recommendations**: leave the heading out when there are none
 
 **If high or critical risk**, emphasize caution and suggest reviewing dependents before making changes.
@@ -205,15 +208,18 @@ ${ON_ERROR}`,
 const unused = userSkill({
 	from: 'dead-code',
 	description: 'Find orphaned/dead code that is exported but never imported',
-	args: ['argument-hint: "[kind: function|class|type|interface|variable]"'],
+	args: [
+		'argument-hint: "[kind: function|class|type|interface|constant|variable]"',
+	],
 	omits: ['Report', 'Confirm before deleting', 'If the call fails'],
 	body: ({
 		code,
+		content,
 	}) => `Find exported code that is never imported or used anywhere in the codebase.
 
 **Arguments:**
 
-- $ARGUMENTS: Optional filter by symbol kind (function, class, type, interface, variable), as "--kind function" or just "function"
+- $ARGUMENTS: Optional filter by symbol kind (function, class, type, interface, constant, variable), as "--kind function" or just "function". "variable" includes constants
 
 Call the \`code_intel\` tool with this code:
 
@@ -223,18 +229,20 @@ ${replaceOnce(
 	'const kind = "$ARGUMENTS".trim().replace(/^(?:--kind|-k)\\s+/, "");',
 )}
 
+**Files that are never checked.** ${content('Files that are never checked')}
+
 **If orphaned code is found**, present, starting with the brand line (values on one row joined with \` · \`):
 
 ${layout(
 	'unused',
-	'<total> unused exports · <n> function · <n> class · ...',
+	'<total> unused exports · <n> function · <n> class · ...   (kinds only for a complete list)',
 	'<file> · <count>',
-	'  • <name> · <kind> · line <lineEnd> · <reason> · confidence <confidence>',
+	'  • <name> · <kind> · line <lineEnd>',
 )}
 
-1. **Summary**: \`summary.totalOrphanedSymbols\`, broken down by kind (function, class, etc.). If \`pagination.hasMore\` is true, say that the list shows the first 100
+1. **Summary**: \`summary.totalOrphanedSymbols\`, broken down by kind (function, class, etc.). If \`pagination.hasMore\` is true, leave out the counts per kind and say that the list shows the first 100
 2. **Files with Most Orphans**: group \`orphanedSymbols\` by file, sorted by count (show top 20)
-3. **For Each File**: the symbol names, kinds, reasons and confidence scores. Results carry no start line; show \`line <lineEnd>\` only when \`lineEnd\` is present
+3. **For Each File**: the symbol names and kinds. Results carry no start line; show \`line <lineEnd>\` only when \`lineEnd\` is present
 
 **Recommendations to include:**
 
@@ -242,8 +250,9 @@ ${layout(
 - Some may be entry points or dynamically imported
 - Consider removing confirmed dead code to reduce maintenance burden
 - Focus on files with multiple orphans first
+- Some files are never checked, so the list may not be complete. Name the ones that matter in this project
 
-**If no orphans are found**, check \`resultContext.reason\`. For \`branch_not_indexed\`, report \`⚠ This branch hasn't been indexed yet · const index\` under the brand line. Otherwise report \`✓ No unused exports found\` and congratulate the user on a clean codebase.
+**If no orphans are found**, check \`resultContext.reason\`. For \`branch_not_indexed\`, report \`⚠ This branch hasn't been indexed yet · const index\` under the brand line. Otherwise report \`✓ No unused exports in the files that were checked\`.
 
 ${ON_ERROR}`,
 });
@@ -460,8 +469,10 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
 Ask the user, and wait for the answer, before you:
 
 - install the CLI globally
-- commit \`constellation.json\`. Say which branch is checked out
-- run \`constellation index\` for the first time. Say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves`,
+- commit \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out
+- run \`constellation index\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, use \`constellation index --wait\` and say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves
+
+"Project and index" below says what else to expect from \`constellation index\`.`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.
 
 1. Restart Claude Code. MCP connections are made at startup.

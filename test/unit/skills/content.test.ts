@@ -176,7 +176,8 @@ const OTHER_NAMES = new Set([
 	...['result', 'asOfCommit', 'true', 'false'], // the tool's response
 	...['cwd', 'offset', 'limit', 'depth', 'timeout'], // parameters
 	...['apiUrl', 'projectId', 'languages', 'constellation.json'], // project configuration
-	...['class', 'function', 'interface', 'type', 'variable'], // symbol kinds
+	...['class', 'function', 'interface', 'type'], // symbol kinds
+	...['constant', 'variable'],
 	...['low', 'medium', 'high', 'critical'], // risk levels
 	'IMPORTS', // relationship type
 	...['const', 'constellation', 'impactGate'], // CLI and plugin
@@ -357,13 +358,74 @@ describe('shared skills', () => {
 			expect(hasPath(result, 'symbol')).toBe(true);
 			expect(hasPath(result, 'breakingChangeRisk')).toBe(false);
 
-			const [, fallback] =
-				/`breakingChangeRisk` is missing when the symbol isn't exported\. Then take the level from `([\w.]+)`/.exec(
+			const [, list, field] =
+				/`breakingChangeRisk` is missing when the symbol isn't exported\. Then count the `(\w+)` whose `(\w+)` isn't `IMPORTS`/.exec(
 					text,
 				)!;
-			expect(hasPath(result, fallback)).toBe(true);
+			expect(hasPath(result, `${list}.0.${field}`)).toBe(true);
 		},
 	);
+
+	describe('unused exports query', () => {
+		const SHARED = snippets(read('dead-code/SKILL.md'))[0];
+		const CLAUDE = snippets(CLAUDE_SKILLS.get('claude: unused')!)[0];
+		const withKind = (kind: string) =>
+			SHARED.replace('const kind = "";', `const kind = "${kind}";`);
+		const withArguments = (args: string) =>
+			CLAUDE.replace('$ARGUMENTS', () => args);
+
+		it.each([
+			['no kind', withKind(''), undefined],
+			['a kind', withKind('class'), ['class']],
+			['variable', withKind('variable'), ['variable', 'constant']],
+			['no argument in claude', withArguments(''), undefined],
+			['constant in claude', withArguments('constant'), ['constant']],
+			[
+				'variable in claude',
+				withArguments('variable'),
+				['variable', 'constant'],
+			],
+			[
+				'--kind variable in claude',
+				withArguments('--kind variable'),
+				['variable', 'constant'],
+			],
+		])('should search the right kinds for %s', async (_, code, kinds) => {
+			const { calls, error } = await run(code);
+			expect(error).toBeUndefined();
+			expect(calls).toHaveLength(1);
+			expect(calls[0].params.filterByKind).toEqual(kinds);
+		});
+	});
+
+	it.each(['dead-code/SKILL.md', 'impact-analysis/SKILL.md'])(
+		'should confirm a deletion by ID in %s',
+		async (file) => {
+			const checks = snippets(read(file)).filter((code) =>
+				code.includes('traceSymbolUsage'),
+			);
+			expect(checks.length).toBeGreaterThan(0);
+			for (const code of checks) {
+				const { calls } = await run(code);
+				// A name and a file can match several symbols
+				expect(calls[0].params.symbolId).toBe('symbol-id');
+				expect(calls[0].params).not.toHaveProperty('symbolName');
+			}
+		},
+	);
+
+	it('should include tests and generated files in every impact analysis', async () => {
+		for (const [, code] of SNIPPETS) {
+			const { calls } = await run(code);
+			for (const { tool, params } of calls) {
+				if (tool !== 'impact_analysis') continue;
+				expect(params).toMatchObject({
+					excludeTests: false,
+					excludeGenerated: false,
+				});
+			}
+		}
+	});
 
 	it.each(FILES)('should keep %s free of host-specific text', (file) => {
 		const text = read(file);

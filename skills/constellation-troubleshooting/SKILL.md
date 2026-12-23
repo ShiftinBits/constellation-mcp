@@ -61,14 +61,20 @@ Never print the key or paste it into a chat, a file or a commit.
 
 ## Project and index
 
+**Before you run `constellation index`:** ask the user every time, and wait for the answer. Say that it runs `git pull` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
+
+- It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`.
+- A first index or a full rebuild can take several minutes. Without `--wait`, both return while the server is still working. Any other run waits by itself.
+- If it stops at "Would you like to update now?", run it again.
+
 **`PROJECT_NOT_INDEXED`:** Constellation has no such project for this key.
 
 1. Check that `projectId` in `constellation.json` matches a project in the Constellation web app, in the organization that owns the key.
-2. If the project has never been indexed, ask the user before you run `constellation index`. Run it in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
+2. If the project has never been indexed, ask the user, then run `constellation index --wait` in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
 
-**Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Ask the user, then run `constellation index` on that branch.
+**Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Ask the user, then run `constellation index --wait` on that branch.
 
-**Out-of-date results:** compare `asOfCommit` in the response with the current commit, then run `constellation index`. If results still look wrong, rebuild with `constellation index --full`.
+**Out-of-date results:** compare `asOfCommit` in the response with the current commit. If they differ, ask the user, then run `constellation index`. If results still look wrong, ask again, then rebuild with `constellation index --full --wait`.
 
 ## Connection
 
@@ -83,7 +89,7 @@ Never print the key or paste it into a chat, a file or a commit.
 1. Search with a shorter or partial name.
 2. Check the spelling, and use a path relative to the project root.
 3. Check that the file's extension is listed under `languages` in `constellation.json`.
-4. If the code is new, run `constellation index`.
+4. If the code is new, ask the user before you commit it and run `constellation index`. Only committed code is indexed. See "Project and index".
 
 ## All error codes
 
