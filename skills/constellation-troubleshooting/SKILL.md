@@ -60,6 +60,7 @@ If the line also says `Custom address`, `constellation.json` sends the requests,
 
 - Don't suggest `constellation auth`: it signs in to the default Constellation service, and it replaces the key that the user's other projects need.
 - The key must come from that server. Ask the user to set `CONSTELLATION_ACCESS_KEY` to it only in the terminal they start the assistant from for this project, then to reopen the assistant from that same terminal. They shouldn't set it in a shell profile: the variable applies to all their projects, so the key would also be sent to the default Constellation API, and fail there.
+- Every time this project needs an index, also where another section tells you to run it, ask the user to run `constellation index --wait` in the project root, in a terminal where they have set both `CONSTELLATION_API_URL` to that server and `CONSTELLATION_ACCESS_KEY` to its key. Add `--full` if that section does. Don't run it yourself: the CLI ignores `apiUrl` in `constellation.json`, and your own shell can load the key for the default service again, even if the user set another one. Also tell the user what "Project and index" says about `git pull` and the upload.
 
 For the default address:
 

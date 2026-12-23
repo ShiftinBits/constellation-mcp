@@ -369,7 +369,7 @@ describe('export-skills', () => {
 					/^1\. Ask before installing .*/,
 					/2\. Check in your own shell whether `CONSTELLATION_ACCESS_KEY` is set, without printing its value: .* If it is set, the user has signed in before\. Otherwise, ask the user to run `const auth` in their own terminal\./,
 					/3\. Ask the user to run `const init` .*/,
-					/4\. Skip this step only if .* Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* If the variable wasn't set in step 2, do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. See "Access key and permissions" below\./,
+					/4\. Call the `\w+` tool, .* Skip the rest of this step only if .* Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* If the variable wasn't set in step 2, do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. See "Access key and permissions" below\./,
 					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
 					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
 				]
@@ -390,7 +390,7 @@ describe('export-skills', () => {
 		expect(steps[1]).toMatch(/`constellation auth`/);
 		expect(steps[2]).toMatch(/`constellation init`/);
 		expect(steps[3]).toMatch(
-			/^Skip this step only if .* Otherwise, ask the user to reopen the assistant, .* If the variable wasn't set in step 2, do this even if the `\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
+			/^Call the `\w+` tool, .* Skip the rest of this step only if .* Otherwise, ask the user to reopen the assistant, .* If the variable wasn't set in step 2, do this even if the `\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(steps[4]).toMatch(/^Ask before committing /);
 		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
@@ -566,6 +566,25 @@ describe('export-skills', () => {
 				expect(key).toMatch(/ shouldn't set it in a shell profile: /);
 			});
 
+			it('should have the user run every index for a custom address', () => {
+				const [custom] =
+					/^\*\*If they trust it\*\*, .*?^For the default address:$/ms.exec(
+						section,
+					)!;
+				const [index] = /^- Every time this project needs an index, .*$/m.exec(
+					custom,
+				)!;
+				expect(index).toMatch(
+					/ also where another section tells you to run it, ask the user to run `\w+ index --wait` in the project root, in a terminal where they have set both `CONSTELLATION_API_URL` to that server and `CONSTELLATION_ACCESS_KEY` to its key\./,
+				);
+				expect(index).toMatch(
+					/ Don't run it yourself: the CLI ignores `apiUrl` in `constellation\.json`, and your own shell can load the key for the default service again\b/,
+				);
+				expect(index).toMatch(
+					/ tell the user what "Project and index" says about `git pull` and the upload\.$/,
+				);
+			});
+
 			it('should say to replace a rejected key, which is not the default', () => {
 				expect(section).toMatch(
 					/^1\. Ask the user to run `\w+ auth` .*rejected, .*choose to replace the existing key, because the default answer is No\./m,
@@ -652,7 +671,7 @@ describe('export-skills', () => {
 			expect(intro).toMatch(
 				/^\*\*If `constellation\.json` already exists, check its `apiUrl` first\.\*\* .* a server other than `https:\/\/api\.constellationdev\.io`, .* Before you do anything else, show the user the address and ask whether they trust it\. Show only the scheme, host and port\b/m,
 			);
-			expect(intro).not.toMatch(/\bask the user to run\b/i);
+			expect(intro).not.toMatch(/\bask the user to run `\w+ (?:auth|init)`/i);
 			expect(steps[1]).toMatch(/\bask the user to run `\w+ auth`/);
 		});
 
@@ -689,19 +708,38 @@ describe('export-skills', () => {
 			);
 		});
 
-		it('should check CONSTELLATION_API_URL before it indexes for a custom address', () => {
+		it('should have the user run the index for a custom address', () => {
 			expect(change(6)).toMatch(
-				/^the CLI ignores `apiUrl` in the file and reads only `CONSTELLATION_API_URL`\. Check in your own shell that it names the same server before you index\./,
+				/^don't run the index yourself\. Ask the user to run `\w+ index --wait` in the project root, in a terminal where they have set both `CONSTELLATION_API_URL` and `CONSTELLATION_ACCESS_KEY`/,
+			);
+			expect(change(6)).not.toMatch(
+				/\bin your own shell\b|\bbefore you index\b/,
 			);
 			expect(steps[5]).toMatch(/^Ask before running `\w+ index --wait`/);
 		});
 
-		it('should skip the reopening only if the server has the key too', () => {
-			expect(steps[3]).toContain(
-				`Skip this step only if the variable was already set in step 2 and the \`${host === 'claude' ? CLAUDE_TOOL : host === 'codex' ? 'mcp__constellation__code_intel' : 'code_intel'}\` tool doesn't report \`[MISSING]\` in \`${error}.guidance[0]\`.`,
+		it('should say why the user runs the index for a custom address', () => {
+			expect(change(6)).toMatch(
+				/ The CLI ignores `apiUrl` in the file and reads only `CONSTELLATION_API_URL`, and your own shell can load the key for the default service again\b/,
 			);
-			expect(steps[3]).toMatch(
-				/ If `constellation\.json` is new, pass the absolute path of the project root as `cwd`\. Otherwise, ask the user to reopen /,
+		});
+
+		it('should still say what the index does for a custom address', () => {
+			expect(change(6)).toMatch(
+				/ tell the user what step 6 says about `git pull` and the upload\b/,
+			);
+			expect(steps[5]).toMatch(/ runs `git pull` .* uploads the structure /);
+		});
+
+		it('should call the tool before it decides about the reopening', () => {
+			const tool = {
+				'agent-plugin': 'code_intel',
+				claude: CLAUDE_TOOL,
+				codex: 'mcp__constellation__code_intel',
+			}[host];
+			// "Otherwise" has to follow the condition for skipping the step
+			expect(steps[3]).toContain(
+				`Call the \`${tool}\` tool, with the absolute path of the project root as \`cwd\` if \`constellation.json\` is new. Skip the rest of this step only if the variable was already set in step 2 and the tool doesn't report \`[MISSING]\` in \`${error}.guidance[0]\`. Otherwise, ask the user to reopen `,
 			);
 		});
 	});
