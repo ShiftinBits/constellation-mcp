@@ -60,15 +60,25 @@ function apiUrlOf(context: ConfigContext | null): string {
 }
 
 /**
+ * How to get the app that starts this server to pass on a changed variable. A
+ * restart from the same terminal would pass on the old one again.
+ */
+const REOPEN_APP =
+	'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app';
+
+/**
  * What to do about a missing or rejected key. A running server picks up a new
- * key file by itself, but only sees a changed variable after a restart.
+ * key file by itself, but never sees a changed variable.
  */
 function accessKeyRemedy(source: AccessKeySource, apiUrl: string): string {
 	if (source === 'env') {
-		return 'CONSTELLATION_ACCESS_KEY takes priority over the key file, so running `constellation auth` is not enough on its own. Update the variable, then restart the app that started this server';
+		return `CONSTELLATION_ACCESS_KEY takes priority over the key file, so this server keeps using the old key until it is started again. Run: constellation auth, which updates the variable. Then ${REOPEN_APP}`;
 	}
 	if (!acceptsFileKey(apiUrl)) {
-		return 'This project uses a custom API address, so the key file is not used. Set CONSTELLATION_ACCESS_KEY in the environment, then restart the app that started this server';
+		return (
+			'This project uses a custom API address, so the key file is not used. Set CONSTELLATION_ACCESS_KEY in the environment, which `constellation auth` does. Then ' +
+			REOPEN_APP
+		);
 	}
 	return 'Run: constellation auth';
 }

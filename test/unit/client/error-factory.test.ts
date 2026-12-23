@@ -223,6 +223,10 @@ describe('createStructuredError', () => {
 		);
 
 		describe('AUTH_ERROR restart guidance', () => {
+			// A restart from the same terminal would pass on the old key again
+			const REOPEN =
+				'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app';
+
 			const authError = (apiUrl?: string) => {
 				const { error, formattedMessage } = createStructuredError(
 					new AuthenticationError('rejected'),
@@ -233,7 +237,7 @@ describe('createStructuredError', () => {
 			};
 
 			it.each([undefined, 'https://self-hosted.example'])(
-				'should say to update the variable and restart when it holds the rejected key (address %s)',
+				'should say to update the variable and start from a new environment when it holds the rejected key (address %s)',
 				(apiUrl) => {
 					process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
 					home.writeKeyFile();
@@ -241,13 +245,15 @@ describe('createStructuredError', () => {
 					const { remedy, formattedMessage } = authError(apiUrl);
 
 					expect(remedy).toContain('takes priority over the key file');
-					expect(remedy).toContain('Update the variable');
-					expect(remedy).toContain('restart the app');
+					expect(remedy).toContain(
+						'constellation auth, which updates the variable',
+					);
+					expect(remedy).toContain(REOPEN);
 					expect(formattedMessage).toContain(remedy);
 				},
 			);
 
-			it('should say to set the variable and restart when the project uses a custom address', () => {
+			it('should say to set the variable and start from a new environment when the project uses a custom address', () => {
 				home.writeKeyFile();
 
 				const { remedy, formattedMessage } = authError(
@@ -256,7 +262,7 @@ describe('createStructuredError', () => {
 
 				expect(remedy).toContain('custom API address');
 				expect(remedy).toContain('Set CONSTELLATION_ACCESS_KEY');
-				expect(remedy).toContain('restart the app');
+				expect(remedy).toContain(REOPEN);
 				expect(formattedMessage).toContain(remedy);
 			});
 
@@ -264,13 +270,13 @@ describe('createStructuredError', () => {
 				['the rejected key came from the file', () => home.writeKeyFile()],
 				['there is no key', () => {}],
 				['the file was refused', () => home.writeKeyFile('{')],
-			])('should not ask for a restart when %s', (_case, arrange) => {
+			])('should not ask to reopen anything when %s', (_case, arrange) => {
 				arrange();
 
 				const { remedy, formattedMessage } = authError();
 
 				expect(remedy).toBe('Run: constellation auth');
-				expect(formattedMessage).not.toContain('restart');
+				expect(formattedMessage).not.toMatch(/restart|reopen/);
 			});
 		});
 	});
