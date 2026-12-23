@@ -2,7 +2,7 @@
  * Checks the text of the shared skills in `skills/` against the server they
  * describe: valid skill files, working queries, result fields that exist and a
  * complete error reference. The Claude profile names many result fields of its
- * own, so its exported skills get the same field check.
+ * own and the Codex profile renames some, so their exports get the same check.
  */
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -40,16 +40,16 @@ const SNIPPETS = FILES.flatMap((file) =>
 	]),
 );
 
-/** The Claude plugin's `SKILL.md` files, as `[label, text]`. */
-function exportClaudeSkills(): Array<[string, string]> {
-	const out = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-skills-'));
+/** A plugin's `SKILL.md` files, as `[label, text]`. */
+function exportSkills(host: string): Array<[string, string]> {
+	const out = fs.mkdtempSync(path.join(os.tmpdir(), `${host}-skills-`));
 	try {
 		const script = path.resolve('scripts/export-skills.mjs');
-		execFileSync(process.execPath, [script, '--host', 'claude', '--out', out]);
+		execFileSync(process.execPath, [script, '--host', host, '--out', out]);
 		return fs
 			.readdirSync(out)
 			.map((name) => [
-				`claude: ${name}`,
+				`${host}: ${name}`,
 				fs.readFileSync(path.join(out, name, 'SKILL.md'), 'utf8'),
 			]);
 	} finally {
@@ -57,7 +57,8 @@ function exportClaudeSkills(): Array<[string, string]> {
 	}
 }
 
-const CLAUDE_SKILLS = new Map(exportClaudeSkills());
+const CLAUDE_SKILLS = new Map(exportSkills('claude'));
+const CODEX_SKILLS = new Map(exportSkills('codex'));
 
 const SYMBOL = {
 	id: 'symbol-1',
@@ -127,16 +128,22 @@ function response(tool: string) {
 		: data;
 }
 
-/** Runs a snippet in the real sandbox and returns its result and API calls. */
+type Params = Record<string, unknown>;
+
+/**
+ * Runs a snippet in the real sandbox and returns its result and API calls.
+ * `responses` replaces the answers of some tools; a function gets the parameters.
+ */
 async function run(code: string, responses: Record<string, unknown> = {}) {
-	const calls: Array<{ tool: string; params: Record<string, unknown> }> = [];
+	const calls: Array<{ tool: string; params: Params }> = [];
 	const spy = jest
 		.spyOn(ConstellationClient.prototype, 'executeMcpTool')
 		.mockImplementation(async (tool, params) => {
 			calls.push({ tool, params: { ...(params as object) } });
+			const own = responses[tool];
 			return {
 				success: true,
-				data: responses[tool] ?? response(tool),
+				data: typeof own === 'function' ? own(params) : (own ?? response(tool)),
 				metadata: {
 					toolName: tool,
 					executionTime: 1,
@@ -189,6 +196,9 @@ const OTHER_NAMES = new Set([
 const RESPONSE_PATHS = new Set([
 	...['error.code', 'error.message', 'error.guidance'],
 	...['error.context.candidates', 'resultContext.reason'],
+	// The structured part of a failed call
+	...['error', 'errorDetails', 'errorDetails.code', 'errorDetails.message'],
+	...['errorDetails.guidance', 'errorDetails.context.candidates'],
 ]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -269,8 +279,11 @@ describe('shared skills', () => {
 	it.each([
 		...FILES.map((file): [string, string] => [file, read(file)]),
 		...CLAUDE_SKILLS,
-	])('should name only result fields that exist in %s', async (_, text) => {
-		expect(await unknownFields(text)).toEqual([]);
+		...CODEX_SKILLS,
+	])('should name only result fields that exist in %s', async (label, text) => {
+		// Its table also has a row for the quick check, which it doesn't run
+		const allowed = label === 'codex: diagnose' ? ['pong'] : [];
+		expect(await unknownFields(text)).toEqual(allowed);
 	});
 
 	it.each([
@@ -292,10 +305,57 @@ describe('shared skills', () => {
 
 	it('should notice a query that reads a field that does not exist', async () => {
 		const text = read('dependency-analysis/SKILL.md');
-		expect(text).toContain('circular.cycles');
+		expect(text).toContain('return { dependencies, cycles };');
 		expect(
-			await unknownFields(text.replace('circular.cycles', 'circular.loops')),
+			await unknownFields(
+				text.replace(
+					'return { dependencies, cycles };',
+					'return { dependencies, cycles: circular.loops };',
+				),
+			),
 		).toContain('cycles');
+	});
+
+	describe.each([
+		['dependency-analysis/SKILL.md', read('dependency-analysis/SKILL.md')],
+		['claude: deps', CLAUDE_SKILLS.get('claude: deps')!],
+		['codex: deps', CODEX_SKILLS.get('codex: deps')!],
+	])('cycle search in %s', (_, text) => {
+		const [query] = snippets(text);
+		const CYCLE = { files: ['a.ts', 'b.ts', 'a.ts'], length: 2 };
+		/** Runs the query on a project where only some lengths find the cycle. */
+		const search = async (...found: number[]) => {
+			const { calls, error, result } = await run(query, {
+				find_circular_dependencies: ({ maxCycleLength }: Params) => ({
+					cycles: found.includes(maxCycleLength as number) ? [CYCLE] : [],
+				}),
+			});
+			expect(error).toBeUndefined();
+			return {
+				lengths: calls
+					.filter(({ tool }) => tool === 'find_circular_dependencies')
+					.map(({ params }) => params.maxCycleLength),
+				cycles: (result as { cycles: unknown[] }).cycles,
+			};
+		};
+
+		it('should search for shorter cycles when it finds none', async () => {
+			const { lengths, cycles } = await search(3);
+			expect(lengths).toEqual([6, 3]);
+			expect(JSON.parse(JSON.stringify(cycles))).toEqual([CYCLE]);
+		});
+
+		it('should search once when it finds a cycle', async () => {
+			const { lengths, cycles } = await search(6);
+			expect(lengths).toEqual([6]);
+			expect(cycles).toHaveLength(1);
+		});
+
+		it('should return an empty list when both searches find none', async () => {
+			const { lengths, cycles } = await search();
+			expect(lengths).toEqual([6, 3]);
+			expect(cycles).toHaveLength(0);
+		});
 	});
 
 	describe('impact query without a file path', () => {

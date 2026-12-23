@@ -21,10 +21,28 @@ const REFERENCES = {
 	'impact-analysis': 'the `impact-analysis` skill',
 };
 
+const NO_KEY = '`EXECUTION_ERROR` with "Configuration not initialized"';
+// Claude Code passes on the key it was started with
+const NEW_KEY = 'const auth, then reopen Claude Code from a new terminal';
+const AUTH_LINE = `✗ AUTH_ERROR · Your access key wasn't accepted · ${NEW_KEY}`;
+const AUTHZ_LINE =
+	"✗ AUTHZ_ERROR · Your access key can't be used for this project · check the project and the key at app.constellationdev.io";
+const UNKNOWN_PROJECT_LINE =
+	"✗ PROJECT_NOT_INDEXED · Constellation doesn't know this project · check projectId in constellation.json and your organization access";
+const UNREACHABLE_LINE =
+	"✗ API_UNREACHABLE · Constellation's API can't be reached · check your network and the apiUrl in constellation.json";
+const NO_KEY_LINE = `✗ No access key is set · ${NEW_KEY}`;
+
 const NEXT_STEP =
 	"the first command in `error.guidance` (written with the CLI's `const` shorthand, as in `const auth`)";
 
-const ON_ERROR = `**If the call fails**, report it under the brand line as \`✗ <error.code> · <headline> · <next step>\`: the headline is \`error.message\` without its \`[CODE]\` prefix, the next step ${NEXT_STEP}, with any other guidance indented below.`;
+const ON_ERROR = `**If the call fails**, report it under the brand line as \`✗ <error.code> · <headline> · <next step>\`: the headline is \`error.message\` without its \`[CODE]\` prefix, the next step ${NEXT_STEP}, with any other guidance indented below.
+
+For these errors the guidance isn't enough, so report exactly this line instead:
+
+- \`AUTH_ERROR\`: \`${AUTH_LINE}\`
+- ${NO_KEY}: \`${NO_KEY_LINE}\`
+- \`PROJECT_NOT_INDEXED\`: \`${UNKNOWN_PROJECT_LINE}\``;
 
 /** A layout: the brand line for `topic`, then the given lines. */
 const layout = (topic, ...lines) =>
@@ -107,15 +125,17 @@ ${layout(
 	'  • <file> · <symbols imported from it>',
 	'External',
 	'  • <package>',
-	'Cycles       ✓ no cycles of up to 6 files',
+	'Cycles       ✓ none found (up to 6 files)',
 )}
 
 1. **Summary**: count of internal vs external dependencies, on the line under the brand line. Both lists can name the same one several times, so count each file and package once
 2. **Internal**: each entry in \`dependencies.directDependencies\` with a \`filePath\`, and its \`importedSymbols\`
 3. **External**: the names in \`dependencies.packages\`
-4. **Cycles**: \`✓ no cycles of up to 6 files\`, or for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If there are 50, say that there may be more
+4. **Cycles**: for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`). If the list is empty, \`✓ none found (up to 6 files)\`: don't say that there are no cycles. If there are 50, say that there may be more
 
 Direct imports come in one response, while the indirect ones in \`dependencies.transitiveDependencies\` go two levels deep and stop at 500 files.
+
+**What the lists cover.** ${content('What the lists cover')}
 
 ${content('Longer cycles')}
 
@@ -256,16 +276,6 @@ ${layout(
 
 ${ON_ERROR}`,
 });
-
-const NO_KEY = '`EXECUTION_ERROR` with "Configuration not initialized"';
-const AUTH_LINE = "✗ AUTH_ERROR · Your access key wasn't accepted · const auth";
-const AUTHZ_LINE =
-	"✗ AUTHZ_ERROR · Your access key can't be used for this project · check the project and the key at app.constellationdev.io";
-const UNKNOWN_PROJECT_LINE =
-	"✗ PROJECT_NOT_INDEXED · Constellation doesn't know this project · check projectId in constellation.json and your organization access";
-const UNREACHABLE_LINE =
-	"✗ API_UNREACHABLE · Constellation's API can't be reached · check your network and the apiUrl in constellation.json";
-const NO_KEY_LINE = '✗ No access key is set · const auth';
 
 const status = userSkill({
 	from: 'constellation-status',
@@ -464,13 +474,14 @@ allowed-tools: ${TOOL}`,
 			'Find the cause': `${content('Find the cause')}
 
 When you report an error to the user, start with \`${BRAND} · <topic>\` and put the error on one line as \`✗ CODE · headline · next step\`, for example \`✗ API_UNREACHABLE · Constellation's API can't be reached · check your network\`. Write every CLI command with its \`const\` shorthand (\`const auth\`, \`const index\`), even where the error guidance spells out \`constellation\`.`,
-			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply.
+			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply, in this order. Skip any that are already done. Where a step says to ask, wait for the user's answer before you act.
 
-Ask the user, and wait for the answer, before you:
-
-- install the CLI globally
-- commit \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out
-- run \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves
+1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
+2. Ask the user to run \`constellation auth\` in their own terminal.
+3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on.
+4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app, then to come back to this conversation. Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below.
+5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
+6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 
 "Project and index" below says what else to expect from \`constellation index\`.`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.

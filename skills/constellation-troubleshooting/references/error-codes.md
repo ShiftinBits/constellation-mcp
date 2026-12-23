@@ -6,11 +6,11 @@ Ask the user every time before you run `constellation index --wait`, and say tha
 
 ## Access
 
-| Code           | Cause                                                               | Fix                                                                                         |
-| -------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `AUTH_ERROR`   | The access key was rejected                                         | Ask the user to run `constellation auth` in their own terminal, then restart the MCP server |
-| `AUTHZ_ERROR`  | The key is valid but can't be used here, or the project is inactive | Check the project's status and the key's access in the Constellation web app                |
-| `AUTH_EXPIRED` | Reserved. An expired key is reported as `AUTH_ERROR` today          | Ask the user to run `constellation auth` in their own terminal                              |
+| Code           | Cause                                                               | Fix                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_ERROR`   | The access key was rejected                                         | Ask the user to run `constellation auth` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in the `constellation-troubleshooting` skill |
+| `AUTHZ_ERROR`  | The key is valid but can't be used here, or the project is inactive | Check the project's status and the key's access in the Constellation web app                                                                                                                 |
+| `AUTH_EXPIRED` | Reserved. An expired key is reported as `AUTH_ERROR` today          | Ask the user to run `constellation auth` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in the `constellation-troubleshooting` skill |
 
 ## Configuration
 
@@ -40,22 +40,24 @@ Ask the user every time before you run `constellation index --wait`, and say tha
 
 ## Execution
 
-| Code                      | Cause                                                            | Fix                                                                                                                      |
-| ------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `EXECUTION_ERROR`         | The code threw an error. Also reported when no access key is set | Read `error.message`. Use `await` on every `api` call, or ask the user to run `constellation auth` in their own terminal |
-| `EXECUTION_TIMEOUT`       | The code or a query took too long                                | Lower `depth` or `limit`, or pass a longer `timeout` (up to 60000 ms)                                                    |
-| `MEMORY_EXCEEDED`         | The code held too much data                                      | Lower `limit`, and keep only the fields you need                                                                         |
-| `API_CALL_LIMIT_EXCEEDED` | The code made more than 50 `api` calls                           | Use one broader query instead of a loop, or split the work over several runs                                             |
+| Code                      | Cause                                                              | Fix                                                                                                                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXECUTION_ERROR`         | A call in the code failed. Also reported when no access key is set | Read `error.message`. If it says "Configuration not initialized", ask the user to run `constellation auth` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in the `constellation-troubleshooting` skill. Otherwise, use `await` on every `api` call |
+| `EXECUTION_TIMEOUT`       | The code or a query took too long                                  | Lower `depth` or `limit`, or pass a longer `timeout` (up to 60000 ms)                                                                                                                                                                                                                                      |
+| `MEMORY_EXCEEDED`         | The code held too much data                                        | Lower `limit`, and keep only the fields you need                                                                                                                                                                                                                                                           |
+| `API_CALL_LIMIT_EXCEEDED` | The code made more than 50 `api` calls                             | Use one broader query instead of a loop, or split the work over several runs                                                                                                                                                                                                                               |
 
 ## Service
 
-| Code                  | Cause                           | Fix                                                       |
-| --------------------- | ------------------------------- | --------------------------------------------------------- |
-| `RATE_LIMITED`        | Too many requests               | Wait, then retry with fewer calls                         |
-| `SERVICE_UNAVAILABLE` | The service is temporarily down | Wait and retry. Check https://status.constellationdev.io/ |
-| `INTERNAL_ERROR`      | An unexpected failure           | Retry, and report it to support if it continues           |
+| Code                  | Cause                                                                      | Fix                                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `RATE_LIMITED`        | Too many requests                                                          | Wait, then retry with fewer calls                                                                                     |
+| `SERVICE_UNAVAILABLE` | The service is temporarily down                                            | Wait and retry. Check https://status.constellationdev.io/                                                             |
+| `INTERNAL_ERROR`      | An error in the code itself, such as a TypeError, or an unexpected failure | Read `error.message` and fix the code if that is the cause. Otherwise retry, and report it to support if it continues |
 
 ## Shape of an error
+
+Some apps show only the structured part of a failed call. There, `error` is just the message, and the other fields are in `errorDetails`, such as `errorDetails.code`.
 
 ```typescript
 interface ErrorResponse {

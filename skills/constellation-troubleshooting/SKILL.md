@@ -11,14 +11,17 @@ Find the cause, fix it, then check again. While Constellation is unavailable, ca
 
 If the `code_intel` tool can't be called at all, go to "The MCP server won't start". Otherwise read `error.code` in its response:
 
-| Code                                     | Go to                       |
-| ---------------------------------------- | --------------------------- |
-| `AUTH_ERROR`, `AUTHZ_ERROR`              | Access key and permissions  |
-| `NOT_CONFIGURED`, `CWD_NOT_INDEXED`      | Project configuration       |
-| `PROJECT_NOT_INDEXED`                    | Project and index           |
-| `API_UNREACHABLE`, `SERVICE_UNAVAILABLE` | Connection                  |
-| `SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`     | Nothing found               |
-| Anything else                            | `references/error-codes.md` |
+| Code                                                   | Go to                       |
+| ------------------------------------------------------ | --------------------------- |
+| `AUTH_ERROR`, `AUTHZ_ERROR`                            | Access key and permissions  |
+| `EXECUTION_ERROR` with "Configuration not initialized" | Access key and permissions  |
+| `NOT_CONFIGURED`, `CWD_NOT_INDEXED`                    | Project configuration       |
+| `PROJECT_NOT_INDEXED`                                  | Project and index           |
+| `API_UNREACHABLE`, `SERVICE_UNAVAILABLE`               | Connection                  |
+| `SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`                   | Nothing found               |
+| Anything else                                          | `references/error-codes.md` |
+
+Some apps show only the structured part of a failed call. There, `error` is just the message, and the other fields are in `errorDetails`, such as `errorDetails.code`.
 
 `error.guidance` lists the next steps for that error. If the cause still isn't clear, run the full check in the `constellation-status` skill.
 
@@ -41,13 +44,18 @@ If Constellation has never been set up here, use the `constellation-get-started`
 
 ## Access key and permissions
 
-**`AUTH_ERROR`:** the access key was rejected. `error.guidance[0]` says whether the server sees a key and whether it looks valid.
+**`AUTH_ERROR`:** the access key was rejected. `error.guidance[0]` says whether the server sees a key and whether it looks valid. It also shows the last four characters of that key: note them before you start.
 
 1. Ask the user to run `constellation auth` in their own terminal. Don't run it yourself: it asks before it replaces a stored key, so without a terminal it keeps the rejected key and still reports success.
-2. Restart the MCP server so it picks up the new key.
+2. Ask the user to reopen the assistant, as described below.
 3. If the key has expired or been revoked, create a new one in the Constellation web app.
 
 **No key at all:** this appears as `EXECUTION_ERROR` with the message "Configuration not initialized". The fix is the same.
+
+**Reopen the assistant after every new key.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app, then come back to this conversation.
+
+- On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored. There, the user runs `source ~/.profile` first, or logs out and in again.
+- If the error comes back, compare the last four characters in `error.guidance[0]`. If they are still the old ones, the app was started from an old environment, so repeat this step.
 
 **`AUTHZ_ERROR`:** the key is valid, but it can't be used for this project. In the Constellation web app, check that the project is active and that the key has access to it.
 

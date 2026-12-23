@@ -68,4 +68,6 @@ For the wider effect of a removal, use the `impact-analysis` skill.
 
 ## If the call fails
 
-Report `error.code`, `error.message` and the first useful step in `error.guidance`. For anything unclear, use the `constellation-troubleshooting` skill.
+For `AUTH_ERROR`, `PROJECT_NOT_INDEXED`, and `EXECUTION_ERROR` with the message "Configuration not initialized", use the `constellation-troubleshooting` skill, because the steps in `error.guidance` aren't enough for these.
+
+For any other error, report `error.code`, `error.message` and the first useful step in `error.guidance`. If the cause is unclear, use the same skill.

@@ -348,16 +348,80 @@ describe('export-skills', () => {
 	it('should ask before each setup step in claude', () => {
 		run('--host', 'claude', '--out', out);
 		const text = read('constellation-troubleshooting/SKILL.md');
-		const [, steps] = /^Ask the user.* before you:\n\n((?:- .*\n)+)/m.exec(
-			text,
+		// In this order: the agent sees the new key only after the reopening
+		expect(text).toMatch(
+			new RegExp(
+				[
+					/^1\. Ask before installing .*/,
+					/2\. Ask the user to run `const auth` in their own terminal\./,
+					/3\. Ask the user to run `const init` .*/,
+					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app, .*see "Access key and permissions" below\./,
+					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
+					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
+				]
+					.map(({ source }) => source)
+					.join('\n'),
+				'm',
+			),
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+	])('should reopen the assistant before indexing in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		const [, ...steps] = text.split(/^\d\. /m);
+		expect(steps[1]).toMatch(/`constellation auth`/);
+		expect(steps[2]).toMatch(/`constellation init`/);
+		expect(steps[3]).toMatch(
+			/^Ask the user to reopen the assistant, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*come back to this conversation\. Carry on with step 5\b.*Linux.*`source ~\/\.profile` first, or logs out and in again\.$/m,
+		);
+		expect(steps[4]).toMatch(/^Ask before committing /);
+		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
+		expect(steps.at(-1)).toMatch(/^Check the setup /);
+		expect(steps).toHaveLength(host === 'codex' ? 8 : 7);
+		expect(text).toMatch(/^A program only sees .* Repeat step 4\b/m);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting', 'error'],
+		['codex', 'troubleshooting', 'errorDetails'],
+		['claude', 'constellation-troubleshooting', 'error'],
+	])('should say how to pick up a new key in %s %s', (host, skill, error) => {
+		run('--host', host, '--out', out);
+		const [, section] = /^## Access key and permissions\n\n(.*?)^## /ms.exec(
+			read(`${skill}/SKILL.md`),
 		)!;
-		expect(steps).toMatch(/^- install /m);
-		expect(steps).toMatch(
-			/^- commit .*any other files `const init` created.*which branch is checked out/m,
+		expect(section).toMatch(/^2\. Ask the user to reopen the assistant\b/m);
+		expect(section).toMatch(
+			/environment from the app that starts it, .*open a new terminal and start the assistant from there, or fully quit and reopen the desktop app\b/,
 		);
-		expect(steps).toMatch(
-			/^- run `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files/m,
+		expect(section).toMatch(
+			/^- On Linux, .* login shell doesn't read `~\/\.profile`.*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
+		expect(section).toContain(
+			`compare the last four characters in \`${error}.guidance[0]\``,
+		);
+		expect(section).not.toMatch(/restart/i);
+	});
+
+	it('should say how to pick up a new key in every claude report', () => {
+		run('--host', 'claude', '--out', out);
+		let found = 0;
+		for (const skill of HOST_SKILLS.claude) {
+			for (const [, rest] of read(`${skill}/SKILL.md`).matchAll(
+				/^.*✗ .* · const auth(.*)$/gm,
+			)) {
+				found += 1;
+				expect(rest).toMatch(
+					/^, then reopen Claude Code from a new terminal\b/,
+				);
+			}
+		}
+		// Two in status, diagnose and four other commands, and two examples
+		expect(found).toBeGreaterThanOrEqual(13);
 	});
 
 	it.each([
@@ -407,7 +471,7 @@ describe('export-skills', () => {
 		['codex', 'get-started'],
 	])('should say what indexing does in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
-		const [, step] = /^(5\. .*?)^6\. /ms.exec(read(`${skill}/SKILL.md`))!;
+		const [, step] = /^(6\. .*?)^7\. /ms.exec(read(`${skill}/SKILL.md`))!;
 		expect(step).toMatch(
 			/^ {3}- It indexes committed code only\. It stops if there are uncommitted changes/m,
 		);
@@ -622,7 +686,17 @@ describe('export-skills', () => {
 		expect(text).toContain(
 			'api.findCircularDependencies({ filePath, maxCycleLength: 6 })',
 		);
-		expect(text).toMatch(/^4\. \*\*Cycles\*\*.*no cycles of up to 6 files/m);
+		// The API can stop before it reaches the file and doesn't say so
+		expect(text).toMatch(
+			/^4\. \*\*Cycles\*\*.*\bempty, .*none found \(up to 6 files\).*\bthere are no cycles\./m,
+		);
+		expect(text).not.toMatch(/no cycles of up to/);
+		expect(text).toMatch(
+			/ search can stop before it reaches this file, and the response doesn't say so\./,
+		);
+		expect(text).toMatch(
+			/ if it finds none, still report the cycles you found before\.$/m,
+		);
 		expect(text).toMatch(
 			/^4\. \*\*Cycles\*\*.*If there are 50, say that there may be more$/m,
 		);
@@ -630,10 +704,135 @@ describe('export-skills', () => {
 			/^A search returns at most 50 cycles, the longest first/m,
 		);
 		expect(text).toMatch(/^1\. .*count each file and package once$/m);
-		expect(text).not.toContain('✓ none');
+		expect(text).not.toMatch(/✓ none(?! found)/);
 		expect(text).toMatch(
-			/asks specifically about circular dependencies, .*once more with `maxCycleLength: 10`\. Then say "up to 10 files"/,
+			/asks specifically about circular dependencies, .*once more with `maxCycleLength: 10` instead of 6\. Then say "up to 10 files"/,
 		);
+	});
+
+	it('should show an empty cycle search as none found in claude deps', () => {
+		run('--host', 'claude', '--out', out);
+		expect(read('deps/SKILL.md')).toMatch(
+			/^Cycles +✓ none found \(up to 6 files\)$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'dependency-analysis'],
+		['codex', 'deps'],
+		['claude', 'deps'],
+	])('should say what import lists miss in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		expect(read(`${skill}/SKILL.md`)).toMatch(
+			/Cycles, internal files and indirect files come only from imports that lead to a file\. In Go, Java, C# and Swift, .* an empty list proves nothing\. .*`directDependents` also covers calls and references\.$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+	])('should say what indirect files miss in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const [, section] = /^## Go wider\n\n(.*?)^## /ms.exec(
+			read(`${skill}/SKILL.md`),
+		)!;
+		expect(section).toMatch(
+			/^Indirect files come only from imports that lead to a file\. In Go, Java, C# and Swift, .*`dependents\.transitiveDependents` can miss files there\./m,
+		);
+	});
+
+	const SETUP_ERRORS =
+		'`AUTH_ERROR`, `PROJECT_NOT_INDEXED`, and `EXECUTION_ERROR` with the message "Configuration not initialized"';
+
+	it.each([
+		['agent-plugin', 'architecture-overview'],
+		['agent-plugin', 'dead-code'],
+		['agent-plugin', 'dependency-analysis'],
+		['codex', 'architecture'],
+		['codex', 'unused'],
+		['codex', 'deps'],
+	])(
+		'should not follow the guidance of setup errors in %s %s',
+		(host, skill) => {
+			run('--host', host, '--out', out);
+			const troubleshooting =
+				host === 'codex'
+					? '`$constellation:troubleshooting`'
+					: 'the `constellation-troubleshooting` skill';
+			expect(read(`${skill}/SKILL.md`)).toContain(
+				`\nFor ${SETUP_ERRORS}, use ${troubleshooting}, because `,
+			);
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'impact-analysis', 'the `constellation-troubleshooting`'],
+		['codex', 'impact', '`$constellation:troubleshooting`'],
+		['claude', 'impact-analysis', 'the `constellation-troubleshooting`'],
+	])('should send setup errors on in %s %s', (host, skill, troubleshooting) => {
+		run('--host', host, '--out', out);
+		const step = nextStep(
+			`${skill}/SKILL.md`,
+			'`AUTH_ERROR`, `PROJECT_NOT_INDEXED`, or `EXECUTION_ERROR` with "Configuration not initialized"',
+		);
+		expect(step).toContain(`suggest ${troubleshooting}`);
+	});
+
+	it.each(['architecture', 'deps', 'impact', 'unused'])(
+		'should report setup errors with their own line in claude %s',
+		(skill) => {
+			run('--host', 'claude', '--out', out);
+			const [, lines] = /\breport exactly this line instead:\n\n(.*)$/s.exec(
+				read(`${skill}/SKILL.md`),
+			)!;
+			expect(lines.trim().split('\n')).toEqual([
+				expect.stringMatching(
+					/^- `AUTH_ERROR`: `✗ AUTH_ERROR · .* · const auth,/,
+				),
+				expect.stringMatching(
+					/^- `EXECUTION_ERROR` with "Configuration not initialized": `✗ No access key is set · const auth,/,
+				),
+				expect.stringMatching(
+					/^- `PROJECT_NOT_INDEXED`: `✗ PROJECT_NOT_INDEXED · .* · check projectId in constellation\.json\b/,
+				),
+			]);
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'constellation-status/SKILL.md'],
+		['agent-plugin', 'constellation-troubleshooting/SKILL.md'],
+		['agent-plugin', 'constellation-troubleshooting/references/error-codes.md'],
+		['claude', 'constellation-troubleshooting/SKILL.md'],
+		['claude', 'constellation-troubleshooting/references/error-codes.md'],
+	])('should say where the structured error is in %s %s', (host, file) => {
+		run('--host', host, '--out', out);
+		expect(
+			read(file).match(
+				/^Some apps show only the structured part of a failed call\. There, `error` is just the message, and the other fields are in `errorDetails`/gm,
+			),
+		).toHaveLength(1);
+	});
+
+	it('should name only the structured error fields for codex', () => {
+		run('--host', 'codex', '--out', out);
+		for (const file of files()) {
+			expect(`${file}: ${read(file)}`).not.toMatch(
+				/\berror\.[a-z]|structured part|formattedMessage/,
+			);
+		}
+		expect(read('troubleshooting/references/error-codes.md')).toMatch(
+			/^interface ErrorResponse \{\n {2}success: false;\n {2}error: string;.*\n {2}errorDetails: \{\n {4}code: string;/m,
+		);
+		expect(read('troubleshooting/SKILL.md')).toContain(
+			'read `errorDetails.code` in its response',
+		);
+		for (const skill of ['status', 'diagnose']) {
+			expect(read(`${skill}/SKILL.md`)).toContain(
+				'The codes in the table are in `errorDetails.code`.',
+			);
+		}
 	});
 
 	describe.each(HOSTS)('every skill for %s', (host) => {
@@ -795,6 +994,26 @@ describe('export-skills', () => {
 		},
 	);
 
+	it.each([
+		[
+			'agent-plugin',
+			'constellation-status',
+			'the `constellation-troubleshooting` skill',
+		],
+		['codex', 'status', '`$constellation:troubleshooting`'],
+		['codex', 'diagnose', '`$constellation:troubleshooting`'],
+	])(
+		'should reopen after a new key in %s %s',
+		(host, skill, troubleshooting) => {
+			run('--host', host, '--out', out);
+			for (const label of ['Key rejected', 'No key']) {
+				expect(nextStep(`${skill}/SKILL.md`, label)).toBe(
+					`Ask the user to run \`constellation auth\` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
+				);
+			}
+		},
+	);
+
 	describe.each([
 		[
 			'agent-plugin',
@@ -841,6 +1060,30 @@ describe('export-skills', () => {
 			['`PROJECT_NOT_INDEXED`', 'If you change `projectId`,'],
 		])('should restart after a configuration change for %s', (label, when) => {
 			expect(nextStep(file, label)).toContain(`${when} restart ${app}`);
+		});
+
+		it.each(['`AUTH_ERROR`', '`AUTH_EXPIRED`', '`EXECUTION_ERROR`'])(
+			'should reopen after a new key for %s',
+			(label) => {
+				expect(nextStep(file, label)).toContain(
+					` auth\` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
+				);
+			},
+		);
+
+		it('should say that INTERNAL_ERROR can be an error in the code', () => {
+			expect(nextStep(file, '`INTERNAL_ERROR`')).toMatch(
+				/^Read `error(?:Details)?\.message` and fix the code if that is the cause\./,
+			);
+		});
+
+		it('should lead from a missing key to the access key section', () => {
+			expect(
+				nextStep(
+					`${skill}/SKILL.md`,
+					'`EXECUTION_ERROR` with "Configuration not initialized"',
+				),
+			).toBe('Access key and permissions');
 		});
 
 		it('should rebuild and restart after adding a language', () => {

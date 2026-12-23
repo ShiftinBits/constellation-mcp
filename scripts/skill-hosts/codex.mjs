@@ -16,6 +16,29 @@ const REFERENCES = {
 	'impact-analysis': '`$constellation:impact`',
 };
 
+/**
+ * Codex shows the model only the structured part of a result. The fields of an
+ * error are in `errorDetails` there, and `error` is just the message. Fails when
+ * the shared text no longer describes the two parts in a way this can rewrite.
+ */
+function useErrorDetails(markdown) {
+	const result = markdown
+		.replace(
+			/^Some apps show only the structured part of a failed call\. .*\n\n/gm,
+			'',
+		)
+		.replace(
+			/^( +)error: \{$/gm,
+			'$1error: string; // the same as errorDetails.message\n$1errorDetails: {',
+		)
+		.replace(/^ +formattedMessage: string;\n/gm, '')
+		.replace(/\berror\.(?=[a-z])/g, 'errorDetails.');
+	if (/structured part|formattedMessage/.test(result)) {
+		throw new Error('Cannot rewrite the shape of an error for Codex');
+	}
+	return result;
+}
+
 const frontmatter = (name, description) =>
 	`name: ${name}\ndescription: ${JSON.stringify(description)}`;
 
@@ -143,8 +166,7 @@ export default {
 	]),
 
 	transform: (markdown) =>
-		renameRestarts(
-			renameSkillReferences(markdown, REFERENCES),
-			'Codex',
+		useErrorDetails(
+			renameRestarts(renameSkillReferences(markdown, REFERENCES), 'Codex'),
 		).replaceAll('`code_intel`', '`mcp__constellation__code_intel`'),
 };
