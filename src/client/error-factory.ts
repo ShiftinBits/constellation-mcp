@@ -10,10 +10,9 @@ import {
 	MemoryExceededError,
 } from '../code-mode/sandbox.js';
 import {
-	acceptsFileKey,
 	describeAccessKey,
 	resolveAccessKey,
-	type AccessKeySource,
+	type AccessKeyResolution,
 } from '../config/access-key.js';
 import {
 	configCache,
@@ -64,23 +63,29 @@ function apiUrlOf(context: ConfigContext | null): string {
  * restart from the same terminal would pass on the old one again.
  */
 const REOPEN_APP =
-	'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app';
+	'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app. On Linux, log out and in again if the new terminal does not have the key';
 
 /**
  * What to do about a missing or rejected key. A running server picks up a new
  * key file by itself, but never sees a changed variable.
  */
-function accessKeyRemedy(source: AccessKeySource, apiUrl: string): string {
+function accessKeyRemedy({
+	source,
+	customAddress,
+}: AccessKeyResolution): string {
+	// A project can name any host, and the key is sent there. `constellation
+	// auth` does not help: it signs in to the default service and replaces the
+	// key that the user's other projects need
+	if (customAddress) {
+		return `This project sends requests to ${customAddress}, which is not the default Constellation API. Only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, in the environment the app starts from. Then ${REOPEN_APP}`;
+	}
 	if (source === 'env') {
-		return `CONSTELLATION_ACCESS_KEY takes priority over the key file, so this server keeps using the old key until it is started again. Run: constellation auth, which updates the variable. Then ${REOPEN_APP}`;
+		return `CONSTELLATION_ACCESS_KEY takes priority over the key file, so this server keeps using that key until it is started again. Run: constellation auth, which updates the variable in your own environment, and choose to replace the existing key. Then ${REOPEN_APP}. If the same last four characters or [INVALID] come back, the key is set somewhere else: remove or update it in the env entry of this server in the MCP configuration, in the app's settings or in another shell file`;
 	}
-	if (!acceptsFileKey(apiUrl)) {
-		return (
-			'This project uses a custom API address, so the key file is not used. Set CONSTELLATION_ACCESS_KEY in the environment, which `constellation auth` does. Then ' +
-			REOPEN_APP
-		);
+	if (source === 'file') {
+		return 'Run: constellation auth, and choose to replace the existing key';
 	}
-	return 'Run: constellation auth';
+	return `Run: constellation auth, then try again. If the error comes back, ${REOPEN_APP}`;
 }
 
 /**
@@ -174,10 +179,9 @@ export function createStructuredError(
 
 	// Authentication Error (401)
 	if (error instanceof AuthenticationError) {
-		const apiUrl = apiUrlOf(context);
-		const accessKey = resolveAccessKey(apiUrl);
+		const accessKey = resolveAccessKey(apiUrlOf(context));
 		const keyDiagnostic = describeAccessKey(accessKey);
-		const remedy = accessKeyRemedy(accessKey.source, apiUrl);
+		const remedy = accessKeyRemedy(accessKey);
 		return {
 			success: false,
 			error: {

@@ -24,9 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `source` (`extractor` or `lsp`). The guide tells agents to treat `name` and `exported-anywhere`
   edges as guesses. Requires `@constellationdev/types` 1.5.0.
 - The access key is read from the private file `~/.constellation/credentials.json` when
-  `CONSTELLATION_ACCESS_KEY` is missing, empty or an unexpanded `${...}` placeholder. A file saved
-  while the server is running needs no restart. A key from the file is only sent to the default API
-  address or the one in `CONSTELLATION_API_URL`, never to a custom `apiUrl` in `constellation.json`.
+  `CONSTELLATION_ACCESS_KEY` is missing, empty or an unexpanded placeholder: `${...}`,
+  `$CONSTELLATION_ACCESS_KEY` or the bare name `CONSTELLATION_ACCESS_KEY`. A file saved while the
+  server is running needs no restart. A key from the file is only sent to the default API address or
+  the one in `CONSTELLATION_API_URL`, never to a custom `apiUrl` in `constellation.json`.
 
 ### Changed
 
@@ -37,7 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for one release (the Core executor logs a deprecation warning when they are seen).
   Response field keys `callers` and `callees` are unchanged.
 - A missing access key now returns `AUTH_ERROR` instead of `EXECUTION_ERROR`. `AUTH_ERROR`,
-  `NOT_CONFIGURED` and the startup output name the key source, or why the key file was refused.
+  `NOT_CONFIGURED` and the startup output name the key source, or why the key file was refused, and
+  name a custom `apiUrl` before they advise a key for it.
 
 ### Fixed
 

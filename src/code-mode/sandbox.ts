@@ -402,9 +402,7 @@ export class CodeModeSandbox {
 		}
 		// Typed so the caller gets AUTH_ERROR and its access key guidance
 		if (!configContext.apiKey) {
-			throw new AuthenticationError(
-				'No usable access key. Run: constellation auth',
-			);
+			throw new AuthenticationError('No usable access key');
 		}
 
 		this.options = {

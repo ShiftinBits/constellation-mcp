@@ -357,7 +357,7 @@ describe('buildServer', () => {
 					{
 						guidance: expect.arrayContaining([
 							expect.stringContaining('[MISSING]'),
-							'Run: constellation auth',
+							expect.stringMatching(/^Run: constellation auth\b/),
 						]),
 					},
 				],

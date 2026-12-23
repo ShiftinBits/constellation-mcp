@@ -16,14 +16,19 @@ const ACCESS_KEY_FILE_LABEL = '~/.constellation/credentials.json';
 const ACCESS_KEY_FILE_VERSION = 1;
 const MAX_ACCESS_KEY_FILE_BYTES = 4096;
 const FILE_KEY_PATTERN = /^ak:[0-9a-f]{32}$/i;
-/** `${NAME}` left as is by a host that does not expand variables. */
-const UNEXPANDED_PLACEHOLDER_PATTERN = /^\s*\$\{[^}]*\}\s*$/;
+/**
+ * What a host that does not expand variables passes on: `${NAME}`, or the name
+ * of this variable with or without `$`, as some MCP configurations write it.
+ */
+const UNEXPANDED_PLACEHOLDER_PATTERN =
+	/^\s*(?:\$\{[^}]*\}|\$?CONSTELLATION_ACCESS_KEY)\s*$/;
+/** An origin that is safe to print: short, and without quotes or backticks. */
+const PRINTABLE_ORIGIN_PATTERN = /^[\w.:/[\]-]{1,280}$/;
 
 const NOT_A_REGULAR_FILE = 'it is a symbolic link or not a regular file';
 const TOO_LARGE = `it is larger than ${MAX_ACCESS_KEY_FILE_BYTES} bytes`;
-const CUSTOM_ADDRESS =
-	'the key file is only used with the default API address or the one in CONSTELLATION_API_URL; ' +
-	'for the custom address in constellation.json, set CONSTELLATION_ACCESS_KEY in the environment';
+const NOT_FOR_CUSTOM_ADDRESS =
+	'it is only used with the default API address or the one in CONSTELLATION_API_URL';
 
 export type AccessKeySource = 'env' | 'file' | 'none';
 
@@ -33,6 +38,11 @@ export interface AccessKeyResolution {
 	source: AccessKeySource;
 	/** Why the key file was not used. Never holds the key or file content. */
 	reason?: string;
+	/**
+	 * Set when the project chose the address, so that messages can name it
+	 * before they advise a key. Holds only the origin, never the raw `apiUrl`.
+	 */
+	customAddress?: string;
 }
 
 /**
@@ -62,6 +72,17 @@ function originOf(address: string | undefined): string | undefined {
 }
 
 /**
+ * How messages name a custom address. The raw `apiUrl` can hold a password or
+ * text aimed at the model, and even a host name can be long enough for that.
+ */
+function printableAddress(address: string): string {
+	const origin = originOf(address);
+	return origin && PRINTABLE_ORIGIN_PATTERN.test(origin)
+		? origin
+		: 'a custom address in constellation.json';
+}
+
+/**
  * Whether a key from the file may be sent to `address`. Only the default API
  * and the user's own CONSTELLATION_API_URL qualify, because a cloned project
  * can name any host in its constellation.json.
@@ -81,26 +102,36 @@ export function acceptsFileKey(address: string): boolean {
  * once per tool call, not per API request.
  */
 export function resolveAccessKey(apiUrl: string): AccessKeyResolution {
+	const custom = acceptsFileKey(apiUrl)
+		? undefined
+		: { customAddress: printableAddress(apiUrl) };
+
 	const envKey = process.env.CONSTELLATION_ACCESS_KEY;
 	if (envKey && !UNEXPANDED_PLACEHOLDER_PATTERN.test(envKey)) {
-		return { key: envKey, source: 'env' };
+		return { key: envKey, source: 'env', ...custom };
 	}
 
-	if (!acceptsFileKey(apiUrl)) {
-		return refuse(CUSTOM_ADDRESS);
-	}
-
-	return readAccessKeyFile();
+	return custom
+		? { ...refuse(NOT_FOR_CUSTOM_ADDRESS), ...custom }
+		: readAccessKeyFile();
 }
 
 /**
  * One-line, log-safe description of a resolution: its source, why the file was
- * refused, and at most the last four characters of the key.
+ * refused, at most the last four characters of the key, and a custom address.
  */
-export function describeAccessKey({
+export function describeAccessKey(resolution: AccessKeyResolution): string {
+	const status = describeSource(resolution);
+	return resolution.customAddress
+		? `${status}. Custom address: this project sends requests to ${resolution.customAddress}`
+		: status;
+}
+
+function describeSource({
 	key,
 	source,
 	reason,
+	customAddress,
 }: AccessKeyResolution): string {
 	if (source === 'file') {
 		return `[OK] Access key file ${ACCESS_KEY_FILE_LABEL} ends in ${key.slice(-4)}`;
@@ -114,7 +145,7 @@ export function describeAccessKey({
 		? `${ACCESS_KEY_FILE_LABEL} was not used: ${reason}`
 		: `${ACCESS_KEY_FILE_LABEL} does not exist`;
 	// Saving a key file does not help where the file is not used
-	const remedy = reason === CUSTOM_ADDRESS ? '' : '. Run: constellation auth';
+	const remedy = customAddress ? '' : '. Run: constellation auth';
 	return `[MISSING] CONSTELLATION_ACCESS_KEY is not set, is empty or is an unexpanded placeholder, and ${fileStatus}${remedy}`;
 }
 

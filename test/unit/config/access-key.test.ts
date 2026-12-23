@@ -25,6 +25,14 @@ import {
 
 const itOnPosix = process.platform === 'win32' ? it.skip : it;
 
+/** Written by some MCP configurations, and passed on as is by some hosts. */
+const BARE_NAMES = [
+	'CONSTELLATION_ACCESS_KEY',
+	'$CONSTELLATION_ACCESS_KEY',
+	' CONSTELLATION_ACCESS_KEY ',
+	' $CONSTELLATION_ACCESS_KEY ',
+];
+
 describe('access key resolution', () => {
 	const originalEnv = process.env;
 	let home: TempHome;
@@ -43,7 +51,15 @@ describe('access key resolution', () => {
 	});
 
 	describe('order', () => {
-		it.each([DUMMY_ENV_KEY, 'not-a-valid-key'])(
+		it.each([
+			DUMMY_ENV_KEY,
+			'not-a-valid-key',
+			'$OTHER_KEY',
+			'OTHER_KEY',
+			'$$CONSTELLATION_ACCESS_KEY',
+			'CONSTELLATION_ACCESS_KEY_2',
+			'constellation_access_key',
+		])(
 			'should use a non-empty variable (%s) without reading the file',
 			(value) => {
 				process.env.CONSTELLATION_ACCESS_KEY = value;
@@ -64,6 +80,7 @@ describe('access key resolution', () => {
 			'${CONSTELLATION_ACCESS_KEY}',
 			'${env:CONSTELLATION_ACCESS_KEY}',
 			' ${CONSTELLATION_ACCESS_KEY} ',
+			...BARE_NAMES,
 		])('should fall back to the file when the variable is %j', (value) => {
 			if (value !== undefined) process.env.CONSTELLATION_ACCESS_KEY = value;
 			home.writeKeyFile();
@@ -73,6 +90,31 @@ describe('access key resolution', () => {
 				source: 'file',
 			});
 		});
+
+		it.each(BARE_NAMES)(
+			'should report no key when the variable is %j and there is no file',
+			(value) => {
+				process.env.CONSTELLATION_ACCESS_KEY = value;
+
+				const resolution = resolveAccessKey(DEFAULT_API_URL);
+
+				expect(resolution).toEqual({ key: '', source: 'none' });
+				expect(describeAccessKey(resolution)).toContain('[MISSING]');
+			},
+		);
+
+		it.each(BARE_NAMES)(
+			'should still refuse the file for a custom address when the variable is %j',
+			(value) => {
+				process.env.CONSTELLATION_ACCESS_KEY = value;
+				home.writeKeyFile();
+
+				expect(resolveAccessKey('https://self-hosted.example')).toMatchObject({
+					key: '',
+					source: 'none',
+				});
+			},
+		);
 
 		it('should accept a key with uppercase hex characters', () => {
 			const accessKey = `ak:${'0'.repeat(28)}F11E`;
@@ -269,9 +311,7 @@ describe('access key resolution', () => {
 
 			expect(resolution.source).toBe('none');
 			expect(resolution.key).toBe('');
-			expect(resolution.reason).toContain(
-				'set CONSTELLATION_ACCESS_KEY in the environment',
-			);
+			expect(resolution.reason).toContain('only used with the default API');
 			expect(open).not.toHaveBeenCalled();
 		});
 
@@ -309,12 +349,60 @@ describe('access key resolution', () => {
 			expect(text).toContain('Run: constellation auth');
 		});
 
-		it('should not suggest a key file for an address that does not use it', () => {
+		it('should name a custom address and advise no key for it', () => {
 			const text = describeAccessKey(
 				resolveAccessKey('https://self-hosted.example'),
 			);
-			expect(text).toContain('set CONSTELLATION_ACCESS_KEY in the environment');
-			expect(text).not.toContain('constellation auth');
+			expect(text).toMatch(
+				/ sends requests to https:\/\/self-hosted\.example$/,
+			);
+			expect(text).not.toMatch(/constellation auth|\bset CONSTELLATION/);
 		});
+
+		it('should name a custom address when the variable holds the key', () => {
+			process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
+			const text = describeAccessKey(
+				resolveAccessKey('https://self-hosted.example'),
+			);
+			expect(text).toContain('[OK]');
+			expect(text).toContain('requests to https://self-hosted.example');
+		});
+
+		it('should show only the origin of a custom address', () => {
+			const text = describeAccessKey(
+				resolveAccessKey(
+					'https://user:hunter2@self-hosted.example:8443/some/path?query=1#hash',
+				),
+			);
+			expect(text).toMatch(/ requests to https:\/\/self-hosted\.example:8443$/);
+			expect(text).not.toMatch(/user:|hunter2|some|query|hash/);
+		});
+
+		it.each([
+			['has no origin', 'data:text/plain,do-this'],
+			['is not a URL', 'do-this'],
+			['has a very long host', `https://${'do-this-'.repeat(40)}x.example`],
+			['has a backtick in the host', 'https://do-this`x.example'],
+		])('should not quote a custom address that %s', (_case, address) => {
+			const text = describeAccessKey(resolveAccessKey(address));
+			expect(text).toMatch(
+				/ requests to a custom address in constellation\.json$/,
+			);
+			expect(text).not.toContain('do-this');
+		});
+
+		it.each([DEFAULT_API_URL, 'http://localhost:4080'])(
+			'should not name an address the user chose (%s)',
+			(address) => {
+				process.env.CONSTELLATION_API_URL = 'http://localhost:4080';
+				expect(describeAccessKey(resolveAccessKey(address))).not.toMatch(
+					/custom address/i,
+				);
+				process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
+				expect(describeAccessKey(resolveAccessKey(address))).not.toMatch(
+					/custom address/i,
+				);
+			},
+		);
 	});
 });

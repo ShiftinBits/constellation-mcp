@@ -222,10 +222,10 @@ describe('createStructuredError', () => {
 			},
 		);
 
-		describe('AUTH_ERROR restart guidance', () => {
+		describe('AUTH_ERROR remedy', () => {
 			// A restart from the same terminal would pass on the old key again
 			const REOPEN =
-				'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app';
+				'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app. On Linux, log out and in again if the new terminal does not have the key';
 
 			const authError = (apiUrl?: string) => {
 				const { error, formattedMessage } = createStructuredError(
@@ -233,50 +233,126 @@ describe('createStructuredError', () => {
 					'execute',
 					projectContext({ apiUrl }),
 				);
-				return { remedy: error.guidance[1], formattedMessage };
+				const [check, remedy] = error.guidance;
+				return { check, remedy, formattedMessage };
 			};
 
-			it.each([undefined, 'https://self-hosted.example'])(
-				'should say to update the variable and start from a new environment when it holds the rejected key (address %s)',
-				(apiUrl) => {
-					process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
-					home.writeKeyFile();
+			const inVariable = (value: string) => () => {
+				process.env.CONSTELLATION_ACCESS_KEY = value;
+				home.writeKeyFile();
+			};
 
-					const { remedy, formattedMessage } = authError(apiUrl);
+			it.each([
+				['was rejected', DUMMY_ENV_KEY],
+				['is malformed', 'not-a-key'],
+			])(
+				'should say to replace the variable and reopen the app when its key %s',
+				(_case, value) => {
+					inVariable(value)();
+
+					const { remedy, formattedMessage } = authError();
 
 					expect(remedy).toContain('takes priority over the key file');
 					expect(remedy).toContain(
-						'constellation auth, which updates the variable',
+						'Run: constellation auth, which updates the variable in your own environment, and choose to replace the existing key.',
 					);
 					expect(remedy).toContain(REOPEN);
 					expect(formattedMessage).toContain(remedy);
 				},
 			);
 
-			it('should say to set the variable and start from a new environment when the project uses a custom address', () => {
-				home.writeKeyFile();
+			it('should say where else the key can be set when the same one comes back', () => {
+				inVariable(DUMMY_ENV_KEY)();
 
-				const { remedy, formattedMessage } = authError(
-					'https://self-hosted.example',
+				expect(authError().remedy).toMatch(
+					/If the same last four characters or \[INVALID\] come back, the key is set somewhere else: remove or update it in the env entry of this server in the MCP configuration, in the app's settings or in another shell file$/,
 				);
-
-				expect(remedy).toContain('custom API address');
-				expect(remedy).toContain('Set CONSTELLATION_ACCESS_KEY');
-				expect(remedy).toContain(REOPEN);
-				expect(formattedMessage).toContain(remedy);
 			});
 
-			it.each<[string, () => void]>([
-				['the rejected key came from the file', () => home.writeKeyFile()],
-				['there is no key', () => {}],
-				['the file was refused', () => home.writeKeyFile('{')],
-			])('should not ask to reopen anything when %s', (_case, arrange) => {
-				arrange();
+			it('should say to replace the key, without reopening, when it came from the file', () => {
+				home.writeKeyFile();
 
 				const { remedy, formattedMessage } = authError();
 
-				expect(remedy).toBe('Run: constellation auth');
+				expect(remedy).toBe(
+					'Run: constellation auth, and choose to replace the existing key',
+				);
+				expect(formattedMessage).toContain(remedy);
 				expect(formattedMessage).not.toMatch(/restart|reopen/);
+			});
+
+			it.each<[string, () => void]>([
+				['there is no key', () => {}],
+				['the file was refused', () => home.writeKeyFile('{')],
+				[
+					'the variable is a placeholder',
+					() => {
+						process.env.CONSTELLATION_ACCESS_KEY = 'CONSTELLATION_ACCESS_KEY';
+					},
+				],
+			])(
+				'should say to try again before reopening the app when %s',
+				(_case, arrange) => {
+					arrange();
+
+					const { remedy, formattedMessage } = authError();
+
+					expect(remedy).toBe(
+						`Run: constellation auth, then try again. If the error comes back, ${REOPEN}`,
+					);
+					expect(formattedMessage).toContain(remedy);
+				},
+			);
+
+			describe.each<[string, () => void]>([
+				['there is no key', () => home.writeKeyFile()],
+				['the key in the variable was rejected', inVariable(DUMMY_ENV_KEY)],
+				['the key in the variable is malformed', inVariable('not-a-key')],
+			])('for a custom address when %s', (_case, arrange) => {
+				beforeEach(arrange);
+
+				it('should name the address and the condition before advising a key', () => {
+					const { check, remedy, formattedMessage } = authError(
+						'https://self-hosted.example',
+					);
+
+					expect(check).toContain('https://self-hosted.example');
+					expect(remedy).toBe(
+						`This project sends requests to https://self-hosted.example, which is not the default Constellation API. Only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, in the environment the app starts from. Then ${REOPEN}`,
+					);
+					expect(formattedMessage).toContain(check);
+					expect(formattedMessage).toContain(remedy);
+				});
+
+				it('should not advise a command that signs in to the default service', () => {
+					const text = JSON.stringify(
+						createStructuredError(
+							new AuthenticationError('rejected'),
+							'execute',
+							projectContext({ apiUrl: 'https://self-hosted.example' }),
+						),
+					);
+
+					expect(text).not.toContain('constellation auth');
+				});
+
+				it('should show only the origin of the address', () => {
+					const text = JSON.stringify(
+						authError('https://me:hunter2@self-hosted.example/some/path?q=1'),
+					);
+
+					expect(text).toContain('requests to https://self-hosted.example');
+					expect(text).not.toMatch(/me:|hunter2|some\/path|q=1/);
+				});
+
+				it.each([DEFAULT_API_URL, 'https://api.test.com'])(
+					'should not warn about %s, which the project did not choose',
+					(address) => {
+						expect(JSON.stringify(authError(address))).not.toMatch(
+							/custom address|if you trust/i,
+						);
+					},
+				);
 			});
 		});
 	});

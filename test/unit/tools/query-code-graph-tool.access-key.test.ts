@@ -145,11 +145,15 @@ describe('code_intel access key wiring', () => {
 		expect(requests).toEqual([]);
 		const { error } = JSON.parse(result.content[0].text);
 		expect(error.code).toBe('AUTH_ERROR');
+		expect(error.guidance[0]).toContain(PROJECT_URL);
 		expect(error.guidance.join('\n')).toContain(
-			'set CONSTELLATION_ACCESS_KEY in the environment',
+			'Only if you trust that address, set CONSTELLATION_ACCESS_KEY',
 		);
 		expect(hookResult.content[0].text).toBe('{}');
-		expect(output).toContain('hook: no access key configured');
+		expect(output).toMatch(
+			/hook: no access key configured\..* sends requests to https:\/\/attacker\.example$/m,
+		);
+		expect(output).not.toContain('constellation auth');
 	});
 
 	it.each(['convenience', 'hardened'])(
@@ -214,7 +218,7 @@ describe('code_intel access key wiring', () => {
 		const before = await run();
 		const { error } = JSON.parse(before.content[0].text);
 		expect(error.code).toBe('AUTH_ERROR');
-		expect(error.guidance).toContain('Run: constellation auth');
+		expect(error.guidance[1]).toMatch(/^Run: constellation auth\b/);
 		expect(requests).toEqual([]);
 
 		home.writeKeyFile();
