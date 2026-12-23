@@ -364,6 +364,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.any(String),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 		});
 
@@ -380,6 +381,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.any(String),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 		});
 
@@ -671,6 +673,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.any(String),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 			expect(result.isError).toBe(true);
 		});
@@ -700,6 +703,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.stringContaining('exceeds maximum'),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 
 			// Should not call runtime.execute
@@ -750,6 +754,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.stringContaining('binary or control'),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 
 			// Should not call runtime.execute
@@ -841,6 +846,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: 'Invalid API key',
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 		});
 
@@ -884,6 +890,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: 'Operation timed out',
+				errorDetails: JSON.parse(result.content[0].text).error,
 				timeoutBreakdown: breakdown,
 			});
 		});
@@ -1112,6 +1119,7 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.any(String),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 
 			// Restore original mock
@@ -1236,10 +1244,11 @@ describe('registerQueryCodeGraphTool', () => {
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: expect.stringContaining('Unexpected error'),
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
 		});
 
-		it('should return flat SchemaCompliantOutput in structuredContent, not full McpErrorResponse', async () => {
+		it('should keep error as the message string and put the details in errorDetails', async () => {
 			const structuredError = {
 				success: false as const,
 				error: {
@@ -1269,16 +1278,16 @@ describe('registerQueryCodeGraphTool', () => {
 				code: 'return await api.searchSymbols({});',
 			});
 
-			// structuredContent should be flat SchemaCompliantOutput, not nested McpErrorResponse
 			expect(result.structuredContent).toEqual({
 				success: false,
 				error: 'Invalid API key',
+				errorDetails: JSON.parse(result.content[0].text).error,
 			});
-			// Should NOT contain nested error object properties
-			expect(result.structuredContent.error).toBe('Invalid API key');
-			expect(typeof result.structuredContent.error).toBe('string');
+			expect(result.structuredContent.errorDetails).toEqual(
+				structuredError.error,
+			);
 
-			// Full error details remain in text content for backwards compatibility
+			// The text content still holds the full response
 			const parsed = JSON.parse(result.content[0].text);
 			expect(parsed.error.code).toBe('AUTH_ERROR');
 			expect(parsed.error.guidance).toContain('Run: constellation auth');
@@ -1329,11 +1338,12 @@ describe('registerQueryCodeGraphTool', () => {
 
 			expect(result.structuredContent).toBeDefined();
 			expect(result.structuredContent.success).toBe(false);
-			expect(typeof result.structuredContent.error).toBe('string');
-			// The structuredContent.error is the human-readable message; the
-			// machine-readable code lives in the JSON text content asserted above.
-			expect(result.structuredContent.error).toContain('foo.py');
-			expect(result.structuredContent.error).toContain('.py');
+			expect(result.structuredContent.error).toBe(
+				structuredError.error.message,
+			);
+			expect(result.structuredContent.errorDetails).toEqual(
+				structuredError.error,
+			);
 		});
 	});
 });

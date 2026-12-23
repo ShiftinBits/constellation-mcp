@@ -19,10 +19,16 @@ import {
 	serveStdio,
 	type StdioServerHandle,
 } from '@modelcontextprotocol/server/stdio';
+import { Ajv } from '@modelcontextprotocol/server/validators/ajv';
 import path from 'path';
+import {
+	AuthenticationError,
+	ConstellationClient,
+} from '../../src/client/constellation-client.js';
 import { CodeModeRuntime } from '../../src/code-mode/runtime.js';
 import {
 	configCache,
+	ConfigCacheError,
 	type ConfigContext,
 } from '../../src/config/config-cache.js';
 import type { ConstellationConfig } from '../../src/config/config.js';
@@ -113,24 +119,25 @@ const HOOK_OUTPUT = {
 	systemMessage: 'Impact checked',
 };
 
+const CONFIG_CONTEXT = {
+	config: { apiUrl: 'https://api.constellation.test' } as ConstellationConfig,
+	projectId: 'test-project',
+	branchName: 'test-branch',
+	apiKey: 'test-key',
+	configLoaded: true,
+	gitRoot: '/test/project',
+} as ConfigContext;
+
 /**
  * Stub config resolution and execution so a hook call yields
  * {@link HOOK_OUTPUT} with no filesystem or network access. Returns a
  * function that restores both.
  */
 function stubHookExecution(): () => void {
-	const configContext = {
-		config: { apiUrl: 'https://api.constellation.test' } as ConstellationConfig,
-		projectId: 'test-project',
-		branchName: 'test-branch',
-		apiKey: 'test-key',
-		configLoaded: true,
-		gitRoot: '/test/project',
-	} as ConfigContext;
 	const spies = [
 		jest
 			.spyOn(configCache, 'getConfigForPath')
-			.mockResolvedValue(configContext),
+			.mockResolvedValue(CONFIG_CONTEXT),
 		jest.spyOn(CodeModeRuntime.prototype, 'execute').mockResolvedValue({
 			success: true,
 			result: { context: '3 dependents', message: 'Impact checked' },
@@ -243,6 +250,150 @@ describe('buildServer', () => {
 			} finally {
 				restore();
 			}
+		});
+
+		describe('failed calls', () => {
+			let getConfig: jest.SpiedFunction<typeof configCache.getConfigForPath>;
+
+			beforeEach(() => {
+				getConfig = jest
+					.spyOn(configCache, 'getConfigForPath')
+					.mockResolvedValue(CONFIG_CONTEXT);
+			});
+
+			afterEach(() => {
+				jest.restoreAllMocks();
+			});
+
+			const call = (code = 'return 1') =>
+				client.request('tools/call', {
+					name: 'code_intel',
+					arguments: { code, cwd: '/test/project' },
+				});
+
+			/** Checks a value the way a client with a strict validator does. */
+			const matchesOutputSchema = async (value: unknown) => {
+				const tools = await client.request('tools/list');
+				const validate = new Ajv({ strict: true }).compile(
+					codeIntelTool(tools).outputSchema,
+				);
+				return validate(value);
+			};
+
+			const FAILURES: Array<
+				[
+					string,
+					string,
+					() => Promise<RpcResponse>,
+					Record<string, unknown> | undefined,
+				]
+			> = [
+				[
+					'the project is not found',
+					'CWD_NOT_INDEXED',
+					() => {
+						getConfig.mockRejectedValue(
+							new ConfigCacheError('No file', 'CWD_NOT_INDEXED', ['Set cwd'], {
+								gitRoot: '/test',
+								candidates: ['/test/project'],
+							}),
+						);
+						return call();
+					},
+					{ gitRoot: '/test', candidates: ['/test/project'] },
+				],
+				[
+					'the configuration is wrong',
+					'NOT_CONFIGURED',
+					() => {
+						getConfig.mockResolvedValue({
+							...CONFIG_CONTEXT,
+							initializationError: 'Bad file',
+						});
+						return call();
+					},
+					undefined,
+				],
+				[
+					'the code is too large',
+					'VALIDATION_ERROR',
+					() => call('a'.repeat(100 * 1024 + 1)),
+					{ maxSize: 100 * 1024 },
+				],
+				[
+					'the code has control characters',
+					'VALIDATION_ERROR',
+					() => call('return 1;\x00'),
+					{ reason: 'binary_chars_detected' },
+				],
+				[
+					'the API rejects the call',
+					'AUTH_ERROR',
+					() => {
+						jest
+							.spyOn(ConstellationClient.prototype, 'executeMcpTool')
+							.mockRejectedValue(new AuthenticationError('Rejected'));
+						return call('return await api.ping()');
+					},
+					undefined,
+				],
+				[
+					'the code throws',
+					'INTERNAL_ERROR',
+					() => call('throw new Error("broken")'),
+					undefined,
+				],
+				[
+					'something unexpected fails',
+					'EXECUTION_ERROR',
+					() => {
+						jest
+							.spyOn(CodeModeRuntime.prototype, 'execute')
+							.mockRejectedValue(new Error('broken'));
+						return call();
+					},
+					undefined,
+				],
+			];
+
+			it.each(FAILURES)(
+				'should return the error details in structuredContent when %s',
+				async (_, code, fail, context = {}) => {
+					const { result } = await fail();
+					expect(result?.isError).toBe(true);
+					const [{ text }] = result?.content as { text: string }[];
+					const { error } = JSON.parse(text);
+					expect(error).toMatchObject({ code, context });
+
+					expect(result?.structuredContent).toMatchObject({
+						success: false,
+						error: error.message,
+						errorDetails: error,
+					});
+					expect(await matchesOutputSchema(result?.structuredContent)).toBe(
+						true,
+					);
+				},
+			);
+
+			it('should advertise a schema that rejects fields it does not declare', async () => {
+				const failed = { success: false, error: 'Broken' };
+				expect(await matchesOutputSchema(failed)).toBe(true);
+				expect(await matchesOutputSchema({ ...failed, details: {} })).toBe(
+					false,
+				);
+			});
+
+			it('should return no error details when the call succeeds', async () => {
+				const { result } = await call();
+				expect(result?.isError).toBeFalsy();
+				expect(result?.structuredContent).toMatchObject({
+					success: true,
+					result: 1,
+				});
+				expect(result?.structuredContent).not.toHaveProperty('errorDetails');
+				expect(await matchesOutputSchema(result?.structuredContent)).toBe(true);
+			});
 		});
 
 		it('should list the static resources and both resource templates', async () => {

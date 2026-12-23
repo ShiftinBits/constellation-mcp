@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--no-skills` turns it off and wins if both are given.
 - `scripts/export-skills.mjs` generates each plugin's copies of the skills, and checks them with
   `--check`.
+- Failed `code_intel` calls now have `errorDetails` in `structuredContent`: the whole `error` object
+  of the text content, with `code`, `guidance` and `context`. Some clients, such as Codex, show the
+  model only the structured part, which had just the message. `error` is still the message string.
 - Per-method type summaries and the Code Mode guide now document the optional edge provenance
   fields on `traceSymbolUsage` direct usages, `getCallGraph` callers/callees and `impactAnalysis`
   dependents: `resolvedBy` (how the edge was resolved, from `lsp` down to a bare `name` match) and

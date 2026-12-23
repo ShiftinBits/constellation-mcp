@@ -182,6 +182,14 @@ describe('code_intel golden output (no hook)', () => {
 			structuredContent: {
 				success: false,
 				error: 'Script execution timed out',
+				errorDetails: {
+					code: 'EXECUTION_TIMEOUT',
+					type: 'TimeoutError',
+					message: 'Script execution timed out',
+					recoverable: true,
+					guidance: ['Scope the query down'],
+					context: { tool: 'execute', projectId: 'test-project' },
+				},
 				timeoutBreakdown: {
 					baseMs: 5000,
 					calls: [{ method: 'searchSymbols', weight: 3 }],
