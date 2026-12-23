@@ -43,7 +43,7 @@ If Constellation has never been set up here, use the `constellation-get-started`
 
 **`AUTH_ERROR`:** the access key was rejected. `error.guidance[0]` says whether the server sees a key and whether it looks valid.
 
-1. Run `constellation auth`.
+1. Ask the user to run `constellation auth` in their own terminal. Don't run it yourself: it asks before it replaces a stored key, so without a terminal it keeps the rejected key and still reports success.
 2. Restart the MCP server so it picks up the new key.
 3. If the key has expired or been revoked, create a new one in the Constellation web app.
 
@@ -55,9 +55,9 @@ Never print the key or paste it into a chat, a file or a commit.
 
 ## Project configuration
 
-**`CWD_NOT_INDEXED`:** `cwd` points to a repository without a `constellation.json`, often the root of a workspace that holds several projects. Call the `code_intel` tool again with `cwd` set to one of the folders in `error.context.candidates`. If there are none, run `constellation init` in the project.
+**`CWD_NOT_INDEXED`:** `cwd` points to a repository without a `constellation.json`, often the root of a workspace that holds several projects. Call the `code_intel` tool again with `cwd` set to one of the folders in `error.context.candidates`. If there are none, ask the user to run `constellation init` in their own terminal, in the project root.
 
-**`NOT_CONFIGURED`:** `cwd` doesn't exist, isn't in a git repository, or its `constellation.json` can't be read. `error.message` says which. Pass the absolute path of the project as `cwd`, or run `constellation init` to recreate the file.
+**`NOT_CONFIGURED`:** `cwd` doesn't exist, isn't in a git repository, or its `constellation.json` can't be read. `error.message` says which. Pass the absolute path of the project as `cwd`, or ask the user to run `constellation init` in their own terminal to recreate the file.
 
 ## Project and index
 

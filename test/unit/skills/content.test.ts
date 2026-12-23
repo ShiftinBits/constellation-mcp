@@ -57,6 +57,8 @@ function exportClaudeSkills(): Array<[string, string]> {
 	}
 }
 
+const CLAUDE_SKILLS = new Map(exportClaudeSkills());
+
 const SYMBOL = {
 	id: 'symbol-1',
 	name: 'TargetSymbol',
@@ -264,7 +266,7 @@ describe('shared skills', () => {
 
 	it.each([
 		...FILES.map((file): [string, string] => [file, read(file)]),
-		...exportClaudeSkills(),
+		...CLAUDE_SKILLS,
 	])('should name only result fields that exist in %s', async (_, text) => {
 		expect(await unknownFields(text)).toEqual([]);
 	});
@@ -330,6 +332,38 @@ describe('shared skills', () => {
 			});
 		});
 	});
+
+	it.each([
+		['impact-analysis/SKILL.md', read('impact-analysis/SKILL.md')],
+		...['impact', 'impact-analysis'].map((name): [string, string] => [
+			`claude: ${name}`,
+			CLAUDE_SKILLS.get(`claude: ${name}`)!,
+		]),
+	])(
+		'should give a risk level without breakingChangeRisk in %s',
+		async (_, text) => {
+			// Core leaves the field out for a symbol that isn't exported
+			const { breakingChangeRisk, ...analysis } = response(
+				'impact_analysis',
+			) as Record<string, unknown>;
+			expect(breakingChangeRisk).toBeDefined();
+			const { error, result } = await run(snippets(text)[0], {
+				impact_analysis: {
+					...analysis,
+					symbol: { ...SYMBOL, isExported: false },
+				},
+			});
+			expect(error).toBeUndefined();
+			expect(hasPath(result, 'symbol')).toBe(true);
+			expect(hasPath(result, 'breakingChangeRisk')).toBe(false);
+
+			const [, fallback] =
+				/`breakingChangeRisk` is missing when the symbol isn't exported\. Then take the level from `([\w.]+)`/.exec(
+					text,
+				)!;
+			expect(hasPath(result, fallback)).toBe(true);
+		},
+	);
 
 	it.each(FILES)('should keep %s free of host-specific text', (file) => {
 		const text = read(file);

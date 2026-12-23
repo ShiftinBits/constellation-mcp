@@ -12,7 +12,7 @@ Give the user a quick mental model of the codebase with the `code_intel` tool.
 Call the `code_intel` tool with this code:
 
 ```javascript
-return await api.getArchitectureOverview({ includeMetrics: true });
+return await api.getArchitectureOverview({});
 ```
 
 If `metadata.totalFiles` is 0, the branch has not been indexed. Say so, and suggest running `constellation index`.
@@ -26,8 +26,7 @@ The tool puts these fields under `result`:
 3. **Symbols**: the ten most common kinds in `structure.symbols.byKind` with their counts, and `structure.symbols.exported`
 4. **Hotspots**: `path`, `incomingCount` and `outgoingCount` for each of `dependencies.internal.mostConnectedFiles`. These are the hub files
 5. **Packages**: `name` and `usageCount` for each of `dependencies.external.topPackages`
-6. **Quality**, only if `metrics` is present: `metrics.complexity.average` and `metrics.complexity.high` (the number of highly complex functions), `metrics.maintainability.score` and `issues`, and `metrics.testCoverage.percentage` if available
-7. **Observations**, if useful: mostly functions or mostly classes, how the languages are split, or many connections through a few files
+6. **Observations**, if useful: mostly functions or mostly classes, how the languages are split, or many connections through a few files
 
 Keep it short and easy to scan.
 

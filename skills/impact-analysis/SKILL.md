@@ -1,6 +1,6 @@
 ---
 name: impact-analysis
-description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Lists every caller and dependent to update, including ones a text search misses, with the change's risk and public API exposure. Also use when the user asks "what would break if...", "what uses X" or "is X safe to remove". Skip it for purely additive changes.
+description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Finds callers and dependents to update, including ones a text search misses, with the change's risk and public API exposure. Also use when the user asks "what would break if...", "what uses X" or "is X safe to remove". Skip it for purely additive changes.
 ---
 
 # Impact Analysis
@@ -59,10 +59,12 @@ For a large refactor or a whole-file change, map the file as well:
 const filePath = "src/path/to/file.ts";
 const [dependencies, dependents] = await Promise.all([
   api.getDependencies({ filePath, depth: 2 }),
-  api.getDependents({ filePath, depth: 2, includeSymbols: true }),
+  api.getDependents({ filePath, depth: 2, includeSymbols: true, limit: 100 }),
 ]);
 return { dependencies, dependents };
 ```
+
+When `dependents.pagination.hasMore` is true, request the dependents again with `offset: 100`, adding 100 for each further page, or say that the list is partial.
 
 Before deleting code that looks unused, confirm that nothing refers to it:
 
@@ -73,6 +75,19 @@ return await api.traceSymbolUsage({ symbolName: "TargetSymbol", filePath: "src/p
 `summary.totalUsages` should be 0. It doesn't count the classes that implement an interface or the code that depends on a type. For an interface or type, check `directDependents` in the analysis above as well: no entry should have a `relationshipType` other than `IMPORTS`. An `IMPORTS` entry only shows that a file imports the symbol's file.
 
 Before deleting, search the whole codebase for the symbol's name, including its own file. The list can miss files, and an unused import or a re-export would break too.
+
+## Find every place to update
+
+Before a rename, move or signature change, list the usages as well. The analysis alone can miss some:
+
+```javascript
+const symbolId = "symbol-id"; // `symbol.id` from the analysis
+return await api.traceSymbolUsage({ symbolId, limit: 100, offset: 0 });
+```
+
+While `summary.pageInfo.hasMore` is true, run it again with `offset` raised by 100.
+
+Then search the whole codebase for the symbol's name, including its own file. Check every file in the `directUsages` of all pages, every file in the `directDependents` of the analysis and everything else the search finds.
 
 ## Read the result
 
@@ -87,6 +102,10 @@ The tool puts what the code returned under `result`. Start with the risk level, 
 | Direct dependents   | `directDependents[]`, `summary.directDependentCount`      | Where to look first                 |
 | Public API exposure | `symbol.isExported`                                       | Outside consumers may break         |
 | Test exposure       | `summary.testFileCount` and `summary.productionFileCount` | Whether tests would catch a mistake |
+
+`breakingChangeRisk` is missing when the symbol isn't exported. Then take the level from `summary.impactedFileCount` and the file counts in the rule of thumb below.
+
+`directDependents` has one entry per file, however often that file uses the symbol. For a widely used symbol the list can be incomplete, and nothing in the result says so. `summary.directDependentCount` counts the same list.
 
 A dependent whose `resolvedBy` is `name` or `exported-anywhere` was matched by name only. Confirm it with a text search before you rely on it.
 
@@ -110,7 +129,7 @@ For high or critical risk, lead with the warning and suggest a safer order of ch
 
 ## After the analysis
 
-The analysis informs the change; it does not replace it. If the user already asked for the change, don't stop to ask for confirmation: use the dependents as the list of places to update, make the change, and give the report with the result. Stop after the report only when the user asked for an assessment.
+The analysis informs the change; it does not replace it. If the user already asked for the change, don't stop to ask for confirmation: follow "Find every place to update", make the change, and give the report with the result. Stop after the report only when the user asked for an assessment.
 
 ## If the call fails
 

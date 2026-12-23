@@ -204,7 +204,7 @@ describe('export-skills', () => {
 			expect(stderr).toBe('');
 			expect(status).toBe(0);
 			expect(read('architecture/SKILL.md')).toContain(code);
-			expect(read('architecture/SKILL.md')).toContain('7. **Observations**');
+			expect(read('architecture/SKILL.md')).toContain('6. **Observations**');
 		});
 
 		describe('with a code block added to a section Claude replaces', () => {
@@ -384,6 +384,138 @@ describe('export-skills', () => {
 		// A paragraph of its own, so that it covers every kind of symbol
 		expect(read(`${skill}/SKILL.md`)).toMatch(
 			/\n\nBefore deleting, search the whole codebase for the symbol's name, including its own file\. The list can miss files, .*\n\n/,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+	])('should look for every place to update in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).not.toContain('every caller and dependent');
+
+		const [, steps] =
+			/^## Find every place to update\n\n(Before a rename, move or signature change, .*?)^## /ms.exec(
+				text,
+			)!;
+		expect(steps).toContain('`symbol.id` from the analysis');
+		expect(steps).toContain(
+			'api.traceSymbolUsage({ symbolId, limit: 100, offset: 0 })',
+		);
+		expect(steps).toMatch(
+			/^While `summary\.pageInfo\.hasMore` is true, .*`offset` raised by 100\.$/m,
+		);
+		expect(steps).toMatch(
+			/^Then search the whole codebase for the symbol's name, including its own file\./m,
+		);
+		expect(text).toMatch(
+			/^`directDependents` has one entry per file.* can be incomplete/m,
+		);
+		expect(text).toMatch(
+			/^The analysis informs .*: follow "Find every place to update", make the change/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+	])('should page through the dependents in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(/api\.getDependents\(\{ .*\blimit: 100 \}\)/);
+		expect(text).toMatch(
+			/^When `dependents\.pagination\.hasMore` is true, .*`offset: 100`.* say that the list is partial\.$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+		['claude', 'impact'],
+	])('should rate symbols that are not exported in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toContain(
+			"`breakingChangeRisk` is missing when the symbol isn't exported. Then take the level from `summary.impactedFileCount`",
+		);
+		// The file counts of all three levels have to be in the same skill
+		expect(text).toMatch(/\bfewer than 5 files\b/);
+		expect(text).toMatch(/\b5 to 15\b/);
+		expect(text).toMatch(/\bmore than 15\b/);
+	});
+
+	it('should leave out empty recommendations in claude impact', () => {
+		run('--host', 'claude', '--out', out);
+		expect(read('impact/SKILL.md')).toMatch(
+			/^- \*\*Recommendations\*\*: leave the heading out when there are none$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'dependency-analysis'],
+		['codex', 'deps'],
+		['claude', 'deps'],
+	])('should say how long the cycles can be in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toContain(
+			'api.findCircularDependencies({ filePath, maxCycleLength: 6 })',
+		);
+		expect(text).toMatch(/^4\. \*\*Cycles\*\*.*no cycles of up to 6 files/m);
+		expect(text).not.toContain('✓ none');
+		expect(text).toMatch(
+			/asks specifically about circular dependencies, .*once more with `maxCycleLength: 10`\. Then say "up to 10 files"/,
+		);
+	});
+
+	describe.each(HOSTS)('every skill for %s', (host) => {
+		beforeEach(() => {
+			run('--host', host, '--out', out);
+		});
+		const markdown = () => files().filter((file) => file.endsWith('.md'));
+
+		it('should not report the fixed quality figures', () => {
+			for (const file of markdown()) {
+				expect(read(file)).not.toMatch(
+					/includeMetrics|maintainability|complexity|\bquality\b/i,
+				);
+			}
+		});
+
+		it('should have the user run the commands that ask questions', () => {
+			let found = 0;
+			for (const file of markdown()) {
+				for (const [line] of read(file).matchAll(
+					/^.*\brun `\w+ (?:auth|init)`.*$/gim,
+				)) {
+					const rest = line
+						.replace(
+							/\bask the user to run `\w+ (?:auth|init)` in their own terminal\b/gi,
+							() => {
+								found += 1;
+								return '';
+							},
+						)
+						.replace(/\bDon't run `\w+ auth` or `\w+ init` yourself\./, '');
+					expect(`${file}: ${rest}`).not.toMatch(/\brun `\w+ (?:auth|init)`/i);
+				}
+			}
+			// Troubleshooting alone has three, and its error reference five
+			expect(found).toBeGreaterThanOrEqual(8);
+		});
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+	])('should check the result of the setup in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		expect(read(`${skill}/SKILL.md`)).toMatch(
+			/^3\. .*`constellation init`.*project ID.*Check that `constellation\.json` exists before you go on\.$/m,
 		);
 	});
 

@@ -107,13 +107,15 @@ ${layout(
 	'  • <file> · <symbols imported from it>',
 	'External',
 	'  • <package>',
-	'Cycles       ✓ none',
+	'Cycles       ✓ no cycles of up to 6 files',
 )}
 
 1. **Summary**: count of internal vs external dependencies, on the line under the brand line
 2. **Internal**: each entry in \`dependencies.directDependencies\` with a \`filePath\`, and its \`importedSymbols\`
 3. **External**: the names in \`dependencies.packages\`
-4. **Cycles**: \`✓ none\`, or for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`)
+4. **Cycles**: \`✓ no cycles of up to 6 files\`, or for each entry in \`cycles\` \`✗ <severity> · a.ts ▸ b.ts ▸ a.ts\` (the path in \`files\`)
+
+${content('Longer cycles')}
 
 **For dependents (when $flag is "--reverse" or "-r"):**
 
@@ -153,6 +155,7 @@ const impact = userSkill({
 	omits: [
 		'When to run',
 		'Go wider',
+		'Find every place to update',
 		'Read the result',
 		'Report',
 		'After the analysis',
@@ -179,7 +182,7 @@ ${replaceOnce(
 ${layout(
 	'impact',
 	'<name> · <kind> · <filePath>:<line>',
-	'Risk         <risk> · <one-line rationale from breakingChangeRisk.factors>',
+	'Risk         <risk> · <one-line rationale>',
 	'Scope        <impactedFileCount> files · <directDependentCount> direct dependents · <exported | not exported>',
 	'Tests        <testFileCount> test files · <productionFileCount> production files',
 	'Dependents',
@@ -189,9 +192,10 @@ ${layout(
 )}
 
 - **Symbol**: name, kind and location from \`symbol\`
-- **Risk**: \`breakingChangeRisk.riskLevel\` as a glyph and an uppercase word: \`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`
+- **Risk**: \`breakingChangeRisk.riskLevel\` as a glyph and an uppercase word: \`✓ LOW\`, \`⚠ MEDIUM\`, \`✗ HIGH\`, \`✗ CRITICAL\`, with the rationale from \`breakingChangeRisk.factors\`. \`breakingChangeRisk\` is missing when the symbol isn't exported. Then take the level from \`summary.impactedFileCount\` (fewer than 5 files is low, 5 to 15 medium, more than 15 high) and give that count as the rationale
 - **Scope**: \`summary.impactedFileCount\`, \`summary.directDependentCount\` and \`symbol.isExported\`
 - **Tests**: \`summary.testFileCount\` and \`summary.productionFileCount\`
+- **Recommendations**: leave the heading out when there are none
 
 **If high or critical risk**, emphasize caution and suggest reviewing dependents before making changes.
 
@@ -410,7 +414,7 @@ Keep the response brief and actionable.`,
 const impactAnalysis = {
 	from: 'impact-analysis',
 	frontmatter: `name: impact-analysis
-description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Lists every caller and dependent to update, including ones a text search misses, with the change's risk and public API exposure.
+description: Use before renaming, moving, deleting or changing the signature of an existing function, class, type or file, even when the user has already said exactly what to change. Finds callers and dependents to update, including ones a text search misses, with the change's risk and public API exposure.
 when_to_use: Trigger as the first step of a rename, refactor, move, delete or signature change ("rename X to Y and update its callers", "move this to another file", "change this function's parameters"), and when the user asks "what would break if...", "what uses X", "is X safe to remove", or wants the risk of a refactor. Skip it for purely additive changes.
 allowed-tools: ${TOOL}`,
 	body: ({ withSections }) =>

@@ -4,19 +4,19 @@ Every code the `code_intel` tool can return in `error.code`.
 
 ## Access
 
-| Code           | Cause                                                               | Fix                                                                          |
-| -------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `AUTH_ERROR`   | The access key was rejected                                         | Run `constellation auth`, then restart the MCP server                        |
-| `AUTHZ_ERROR`  | The key is valid but can't be used here, or the project is inactive | Check the project's status and the key's access in the Constellation web app |
-| `AUTH_EXPIRED` | Reserved. An expired key is reported as `AUTH_ERROR` today          | Run `constellation auth`                                                     |
+| Code           | Cause                                                               | Fix                                                                                         |
+| -------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `AUTH_ERROR`   | The access key was rejected                                         | Ask the user to run `constellation auth` in their own terminal, then restart the MCP server |
+| `AUTHZ_ERROR`  | The key is valid but can't be used here, or the project is inactive | Check the project's status and the key's access in the Constellation web app                |
+| `AUTH_EXPIRED` | Reserved. An expired key is reported as `AUTH_ERROR` today          | Ask the user to run `constellation auth` in their own terminal                              |
 
 ## Configuration
 
-| Code              | Cause                                                                                   | Fix                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `NOT_CONFIGURED`  | `cwd` doesn't exist or isn't in a git repository, or `constellation.json` can't be read | Pass the project's absolute path as `cwd`, or run `constellation init`                   |
-| `CWD_NOT_INDEXED` | `cwd` is in a repository without a `constellation.json`                                 | Use a folder from `error.context.candidates` as `cwd`, or run `constellation init` there |
-| `API_UNREACHABLE` | Network failure, or the wrong API address                                               | Check the network, `apiUrl` in `constellation.json` and `CONSTELLATION_API_URL`          |
+| Code              | Cause                                                                                   | Fix                                                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_CONFIGURED`  | `cwd` doesn't exist or isn't in a git repository, or `constellation.json` can't be read | Pass the project's absolute path as `cwd`, or ask the user to run `constellation init` in their own terminal                                  |
+| `CWD_NOT_INDEXED` | `cwd` is in a repository without a `constellation.json`                                 | Use a folder from `error.context.candidates` as `cwd`, or ask the user to run `constellation init` in their own terminal, in the project root |
+| `API_UNREACHABLE` | Network failure, or the wrong API address                                               | Check the network, `apiUrl` in `constellation.json` and `CONSTELLATION_API_URL`                                                               |
 
 ## Project
 
@@ -38,12 +38,12 @@ Every code the `code_intel` tool can return in `error.code`.
 
 ## Execution
 
-| Code                      | Cause                                                            | Fix                                                                                |
-| ------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `EXECUTION_ERROR`         | The code threw an error. Also reported when no access key is set | Read `error.message`. Use `await` on every `api` call, or run `constellation auth` |
-| `EXECUTION_TIMEOUT`       | The code or a query took too long                                | Lower `depth` or `limit`, or pass a longer `timeout` (up to 60000 ms)              |
-| `MEMORY_EXCEEDED`         | The code held too much data                                      | Lower `limit`, and keep only the fields you need                                   |
-| `API_CALL_LIMIT_EXCEEDED` | The code made more than 50 `api` calls                           | Use one broader query instead of a loop, or split the work over several runs       |
+| Code                      | Cause                                                            | Fix                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `EXECUTION_ERROR`         | The code threw an error. Also reported when no access key is set | Read `error.message`. Use `await` on every `api` call, or ask the user to run `constellation auth` in their own terminal |
+| `EXECUTION_TIMEOUT`       | The code or a query took too long                                | Lower `depth` or `limit`, or pass a longer `timeout` (up to 60000 ms)                                                    |
+| `MEMORY_EXCEEDED`         | The code held too much data                                      | Lower `limit`, and keep only the fields you need                                                                         |
+| `API_CALL_LIMIT_EXCEEDED` | The code made more than 50 `api` calls                           | Use one broader query instead of a loop, or split the work over several runs                                             |
 
 ## Service
 

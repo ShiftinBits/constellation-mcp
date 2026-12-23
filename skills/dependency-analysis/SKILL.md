@@ -15,7 +15,7 @@ Call the `code_intel` tool with this code:
 const filePath = "src/path/to/file.ts";
 const [dependencies, circular] = await Promise.all([
   api.getDependencies({ filePath, depth: 2, includePackages: true, includeSymbols: true }),
-  api.findCircularDependencies({ filePath }),
+  api.findCircularDependencies({ filePath, maxCycleLength: 6 }),
 ]);
 return { dependencies, cycles: circular.cycles };
 ```
@@ -25,9 +25,13 @@ return { dependencies, cycles: circular.cycles };
 1. **Summary**: how many internal files and external packages it uses
 2. **Internal**: each entry in `dependencies.directDependencies` with a `filePath`, and its `importedSymbols`
 3. **External**: the names in `dependencies.packages`
-4. **Cycles**: for each entry in `cycles`, its `severity` and the path in `files`
+4. **Cycles**: for each entry in `cycles`, its `severity` and the path in `files`. If there are none, say "no cycles of up to 6 files"
 
 `dependencies.transitiveDependencies` holds the files reached indirectly. Present any cycle as a problem to fix.
+
+## Longer cycles
+
+The search covers cycles of up to 6 files, because longer ones can take much longer to find in a large project. If the user asks specifically about circular dependencies, you may run it once more with `maxCycleLength: 10`. Then say "up to 10 files" instead of "up to 6 files".
 
 ## What depends on the file
 
