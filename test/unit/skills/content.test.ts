@@ -183,6 +183,7 @@ const OTHER_NAMES = new Set([
 	...['result', 'asOfCommit', 'true', 'false'], // the tool's response
 	...['cwd', 'offset', 'limit', 'depth', 'timeout'], // parameters
 	...['apiUrl', 'projectId', 'languages', 'constellation.json'], // project configuration
+	'env', // MCP configuration
 	...['class', 'function', 'interface', 'type'], // symbol kinds
 	...['constant', 'variable'],
 	...['low', 'medium', 'high', 'critical'], // risk levels

@@ -49,9 +49,14 @@ If Constellation has never been set up here, use the `constellation-get-started`
 - `[INVALID]`: the `CONSTELLATION_ACCESS_KEY` environment variable is set, but its value doesn't have the form of a key.
 - `[OK]`: the key has the right form, but it was rejected. The line says whether it came from the variable or from the file, and shows the last four characters of that key: note them before you start.
 
-To fix it:
+If the line also says `Custom address`, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it. If they don't, stop there. If they do:
 
-1. Ask the user to run `constellation auth` in their own terminal. Don't run it yourself: it asks before it replaces a stored key, so without a terminal it keeps the rejected key and still reports success.
+- Don't suggest `constellation auth`: it signs in to the default Constellation service, and it replaces the key that the user's other projects need.
+- The key must come from that server. Ask the user to set `CONSTELLATION_ACCESS_KEY` to it in the environment the assistant starts from, then to reopen the assistant, as described below.
+
+For the default address:
+
+1. Ask the user to run `constellation auth` in their own terminal. If the key was rejected, say that they have to choose to replace the existing key, because the default answer is No. Don't run it yourself: it asks before it replaces a stored key, so without a terminal it keeps the rejected key and still reports success.
 2. Call the `code_intel` tool again. Newer CLI versions also save the key to `~/.constellation/credentials.json`, and the MCP server picks that up while it is running. If the error comes back, ask the user to reopen the assistant, as described below.
 3. If the key has expired or been revoked, create a new one in the Constellation web app.
 
@@ -59,12 +64,16 @@ To fix it:
 
 - `error.guidance[0]` contains `[INVALID]`, or `[OK]` with `CONSTELLATION_ACCESS_KEY`. The variable takes priority over the file, so the MCP server keeps using the old key.
 - `constellation.json` sets a custom API address in `apiUrl`. The file isn't used there, only the variable.
-- You are going to index the project. The CLI reads the key only from the variable, even when the `code_intel` tool already works.
+- You are going to index the project, and `CONSTELLATION_ACCESS_KEY` isn't set in your own shell. The CLI reads the key only from the variable, even when the `code_intel` tool already works.
 
 **How to reopen the assistant.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps.
 
 - On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored. There, the user runs `source ~/.profile` first, or logs out and in again.
-- If the error comes back, compare the last four characters in `error.guidance[0]`. If they are still the old ones, the app was started from an old environment, so repeat this step.
+
+**If the error comes back after reopening**, read `error.guidance[0]` again:
+
+- The old last four characters, or `[INVALID]`: the app may have been started from an old environment, so reopen it once more, as described above. If nothing changes, the key is set somewhere else. `constellation auth` only updates the variable in the user's own environment. It can't change a key in the server's `env` entry in the MCP configuration, in the app's settings or in another shell file, such as `~/.zshrc`. Ask the user to remove or update it there, then to reopen the assistant again.
+- `[MISSING]`: the server's entry in the MCP configuration may not pass the variable on. See "The MCP server won't start".
 
 **`AUTHZ_ERROR`:** the key is valid, but it can't be used for this project. In the Constellation web app, check that the project is active and that the key has access to it.
 

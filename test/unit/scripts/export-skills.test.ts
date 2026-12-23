@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { getAccessKeyFilePath } from '../../../src/config/access-key.js';
 
 const SCRIPT = path.resolve('scripts/export-skills.mjs');
 const CLAUDE_TOOL = 'mcp__plugin_constellation_constellation__code_intel';
@@ -39,6 +40,19 @@ const HOST_SKILLS = {
 	],
 };
 const HOSTS = Object.entries(HOST_SKILLS);
+
+/** The key file the server reads, as the skills write it. */
+const KEY_FILE = `~/${path
+	.relative(os.homedir(), getAccessKeyFilePath()!)
+	.split(path.sep)
+	.join('/')}`;
+
+/** Each host's troubleshooting skill. */
+const TROUBLESHOOTING = [
+	['agent-plugin', 'constellation-troubleshooting'],
+	['codex', 'troubleshooting'],
+	['claude', 'constellation-troubleshooting'],
+];
 
 describe('export-skills', () => {
 	let temp: string;
@@ -353,9 +367,9 @@ describe('export-skills', () => {
 			new RegExp(
 				[
 					/^1\. Ask before installing .*/,
-					/2\. Ask the user to run `const auth` in their own terminal\./,
+					/2\. Check in your own shell whether `CONSTELLATION_ACCESS_KEY` is set, without printing its value: .* If it is set, the user has signed in before\. Otherwise, ask the user to run `const auth` in their own terminal\./,
 					/3\. Ask the user to run `const init` .*/,
-					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable,.* See "Access key and permissions" below\./,
+					/4\. If the variable was already set in step 2, skip this step\. Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. See "Access key and permissions" below\./,
 					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
 					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
 				]
@@ -376,7 +390,7 @@ describe('export-skills', () => {
 		expect(steps[1]).toMatch(/`constellation auth`/);
 		expect(steps[2]).toMatch(/`constellation init`/);
 		expect(steps[3]).toMatch(
-			/^Ask the user to reopen the assistant, even if the `\w+` tool already works\. You do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
+			/^If the variable was already set in step 2, skip this step\. Otherwise, ask the user to reopen the assistant, even if the `\w+` tool already works\. You do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet\. .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(steps[4]).toMatch(/^Ask before committing /);
 		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
@@ -408,7 +422,7 @@ describe('export-skills', () => {
 			'the last four characters of that key: note them before you start.',
 		);
 		expect(section).toContain(
-			`compare the last four characters in \`${error}.guidance[0]\`. If they are still the old ones, the app was started from an old environment, so repeat this step.`,
+			`**If the error comes back after reopening**, read \`${error}.guidance[0]\` again:\n`,
 		);
 		expect(section).not.toMatch(/restart/i);
 	});
@@ -447,11 +461,13 @@ describe('export-skills', () => {
 				)!;
 			expect(cases.trim().split('\n')).toEqual([
 				expect.stringContaining(
-					`\`${error}.guidance[0]\` contains \`[INVALID]\`, or \`[OK]\` with \`CONSTELLATION_ACCESS_KEY\`.`,
+					`\`${error}.guidance[0]\` contains \`[INVALID]\`, or \`[OK]\` with \`CONSTELLATION_ACCESS_KEY\`. The variable takes priority over the file, `,
 				),
-				expect.stringContaining('custom API address in `apiUrl`'),
 				expect.stringMatching(
-					/ index the project\. The CLI reads the key only from the variable\b/,
+					/custom API address in `apiUrl`\. The file isn't used there, only the variable\.$/,
+				),
+				expect.stringMatching(
+					/ index the project, and `CONSTELLATION_ACCESS_KEY` isn't set in your own shell\. The CLI reads the key only from the variable\b/,
 				),
 			]);
 		},
@@ -482,6 +498,174 @@ describe('export-skills', () => {
 			}
 		},
 	);
+
+	describe.each(TROUBLESHOOTING)(
+		'access key section in %s %s',
+		(host, skill) => {
+			let text: string;
+			let section: string;
+
+			beforeEach(() => {
+				run('--host', host, '--out', out);
+				text = read(`${skill}/SKILL.md`);
+				[, section] = /^## Access key and permissions\n\n(.*?)^## /ms.exec(
+					text,
+				)!;
+			});
+
+			it('should ask about a custom address before it advises a key', () => {
+				const [, custom, rest] =
+					/^(If the line also says `Custom address`, .*?)^For the default address:\n(.*)/ms.exec(
+						section,
+					)!;
+				expect(custom).toMatch(
+					/ show the user that address and ask whether they trust it\. If they don't, stop there\./,
+				);
+				expect(custom).toMatch(/^- Don't suggest `\w+ auth`: /m);
+				expect(custom).toMatch(
+					/^- The key must come from that server\. .*set `CONSTELLATION_ACCESS_KEY` to it .*reopen the assistant\b/m,
+				);
+				expect(custom).not.toMatch(/\brun `\w+ auth`/);
+				expect(rest).toMatch(/^1\. Ask the user to run `\w+ auth`/m);
+			});
+
+			it('should say to replace a rejected key, which is not the default', () => {
+				expect(section).toMatch(
+					/^1\. Ask the user to run `\w+ auth` .*rejected, .*choose to replace the existing key, because the default answer is No\./m,
+				);
+			});
+
+			it('should say where else a key can be set when the old one comes back', () => {
+				expect(section).toMatch(
+					/^- The old last four characters, or `\[INVALID\]`: .*old environment, so reopen it once more\b.* the key is set somewhere else\. .*only updates the variable in the user's own environment\. It can't change .*`env` entry in the MCP configuration, .*app's settings .*`~\/\.zshrc`\. Ask the user to remove or update it there\b/m,
+				);
+			});
+
+			it('should lead from a missing key after reopening to the MCP configuration', () => {
+				expect(section).toMatch(
+					/^- `\[MISSING\]`: .*MCP configuration may not pass the variable on\. See "The MCP server won't start"\.$/m,
+				);
+				const [, start] = /^## The MCP server won't start\n\n(.*?)^## /ms.exec(
+					text,
+				)!;
+				expect(start).toMatch(
+					host === 'claude'
+						? /"CONSTELLATION_ACCESS_KEY": "\$\{CONSTELLATION_ACCESS_KEY\}"/
+						: /^3\. .*If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on\.$/m,
+				);
+			});
+
+			it('should name the key file the server reads for [MISSING]', () => {
+				expect(section).toMatch(/^- `\[MISSING\]`: .* refused the file `/m);
+				expect(section).toContain(`refused the file \`${KEY_FILE}\``);
+			});
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+		['claude', 'constellation-troubleshooting'],
+	])(
+		'should look for the key before the sign-in without printing it in %s %s',
+		(host, skill) => {
+			run('--host', host, '--out', out);
+			const [, step] = /^2\. (Check in your own shell .*)$/m.exec(
+				read(`${skill}/SKILL.md`),
+			)!;
+			expect(step).toContain(
+				'`test -n "$CONSTELLATION_ACCESS_KEY" && echo set`, or `Test-Path Env:CONSTELLATION_ACCESS_KEY` in PowerShell',
+			);
+			expect(step).toMatch(
+				/If it is set, .*\. Otherwise, ask the user to run `\w+ auth`/,
+			);
+			// Any other command here could print the key
+			expect(step.match(/`[^`]*\$[^`]*`/g)).toHaveLength(1);
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'constellation-get-started', 'the MCP server'],
+		['codex', 'get-started', 'Codex'],
+		['claude', 'constellation-troubleshooting', 'Claude Code'],
+	])(
+		'should say how the server finds the new configuration in %s %s',
+		(host, skill, app) => {
+			run('--host', host, '--out', out);
+			const text = read(`${skill}/SKILL.md`);
+			expect(text).toMatch(
+				new RegExp(
+					`^3\\. .* If it existed before and has changed, restart ${app}, unless step 4 `,
+					'm',
+				),
+			);
+			expect(text).toMatch(
+				/The MCP server finds a new `constellation\.json` by itself, but if it was started before the file existed, every call needs the absolute path of the project root as `cwd`\./,
+			);
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'constellation-get-started'],
+		['codex', 'get-started'],
+	])('should say where the key is stored in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(/^2\. .*`CONSTELLATION_ACCESS_KEY` environment/m);
+		expect(text).toContain(`also save it to \`${KEY_FILE}\``);
+		const [, missing] = /^## If the key is still missing\n\n(.*?)^## /ms.exec(
+			text,
+		)!;
+		expect(missing).toMatch(
+			/^The CLI reads the key only from the environment variable\b/,
+		);
+	});
+
+	it('should report each access key error with its own block in claude diagnose', () => {
+		run('--host', 'claude', '--out', out);
+		const blocks = [
+			...read('diagnose/SKILL.md').matchAll(
+				/^\*\*([^\n]*`AUTH_ERROR`[^\n]*):\*\*\n\n```\n(.*?)^```$/gms,
+			),
+		].map(([, label, block]) => [
+			label,
+			/^Auth +(.*)$/m.exec(block)![1],
+			/^✗ AUTH_ERROR · (.*?) · /m.exec(block)![1],
+		]);
+		expect(blocks).toEqual([
+			[
+				'`AUTH_ERROR` with `Custom address` in `error.guidance[0]`',
+				'⚠ custom address',
+				expect.stringContaining('sends requests to'),
+			],
+			[
+				'`AUTH_ERROR` with `[MISSING]` in `error.guidance[0]`',
+				'✗ missing',
+				'No usable access key was found',
+			],
+			['Any other `AUTH_ERROR`', '✗ error', "Your access key wasn't accepted"],
+		]);
+	});
+
+	it('should report each access key error with its own line in claude status', () => {
+		run('--host', 'claude', '--out', out);
+		const rows = [
+			...read('status/SKILL.md').matchAll(
+				/^\| (.*`AUTH_ERROR`.*?) \| `✗ AUTH_ERROR · (.*?) · /gm,
+			),
+		].map(([, label, headline]) => [label, headline]);
+		expect(rows).toEqual([
+			[
+				'`AUTH_ERROR` with `Custom address` in `error.guidance[0]`',
+				expect.stringContaining('sends requests to'),
+			],
+			[
+				'`AUTH_ERROR` with `[MISSING]` in `error.guidance[0]`',
+				'No usable access key was found',
+			],
+			['Any other `AUTH_ERROR`', "Your access key wasn't accepted"],
+		]);
+	});
 
 	it('should say how to pick up a new key in every claude report', () => {
 		run('--host', 'claude', '--out', out);
@@ -886,10 +1070,14 @@ describe('export-skills', () => {
 		'should report setup errors with their own line in claude %s',
 		(skill) => {
 			run('--host', 'claude', '--out', out);
-			const [, lines] = /\breport exactly this line instead:\n\n(.*)$/s.exec(
-				read(`${skill}/SKILL.md`),
-			)!;
+			const [, lines] =
+				/\breport exactly this line instead, using the first one that fits:\n\n(.*)$/s.exec(
+					read(`${skill}/SKILL.md`),
+				)!;
 			expect(lines.trim().split('\n')).toEqual([
+				expect.stringMatching(
+					/^- `AUTH_ERROR` with `Custom address` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · .* · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server,/,
+				),
 				expect.stringMatching(
 					/^- `AUTH_ERROR` with `\[MISSING\]` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · No usable access key was found · const auth,/,
 				),
@@ -955,6 +1143,29 @@ describe('export-skills', () => {
 					);
 				}
 			}
+		});
+
+		it('should name no other key file than the one the server reads', () => {
+			for (const file of markdown()) {
+				for (const [mention] of read(file).matchAll(/~\/[\w./-]*\.json/g)) {
+					expect(`${file}: ${mention}`).toBe(`${file}: ${KEY_FILE}`);
+				}
+			}
+		});
+
+		it('should say that the CLI reads the key only from the variable', () => {
+			let found = 0;
+			for (const file of markdown()) {
+				for (const [, rest] of read(file).matchAll(
+					/\bCLI reads the key(.{0,40})/g,
+				)) {
+					found += 1;
+					expect(`${file}: ${rest}`).toMatch(
+						/: {2}only from the (?:environment )?variable\b/,
+					);
+				}
+			}
+			expect(found).toBeGreaterThanOrEqual(2);
 		});
 
 		it('should not report the fixed quality figures', () => {
@@ -1041,6 +1252,8 @@ describe('export-skills', () => {
 				/\(written with the CLI's `const` shorthand, as in `const auth`\)/,
 				/\bits `const` shorthand \(`const auth`, `const index`\)/,
 				/✗ .* · const auth\b/, // a line of a report to the user
+				/^- Don't suggest `\w+ auth`: it signs in to the default /,
+				/^- The old last four .* `\w+ auth` only updates the variable /,
 			];
 			let found = 0;
 			for (const file of markdown()) {
@@ -1073,7 +1286,7 @@ describe('export-skills', () => {
 	])('should check the result of the setup in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
 		expect(read(`${skill}/SKILL.md`)).toMatch(
-			/^3\. .*`constellation init`.*project ID.*Check that `constellation\.json` exists before you go on\.$/m,
+			/^3\. .*`constellation init`.*project ID.*Check that `constellation\.json` exists before you go on\./m,
 		);
 	});
 
@@ -1126,6 +1339,27 @@ describe('export-skills', () => {
 			run('--host', host, '--out', out);
 			const tool =
 				host === 'codex' ? 'mcp__constellation__code_intel' : 'code_intel';
+			const error = host === 'codex' ? 'errorDetails' : 'error';
+			// The first row that fits counts, so the order matters too
+			const rows = read(`${skill}/SKILL.md`)
+				.split('\n')
+				.filter((line) => /^\| [^|]*`AUTH_ERROR`/.test(line))
+				.map((line) => line.split('|').map((cell) => cell.trim()))
+				.map(([, outcome, , , access]) => [outcome, access]);
+			expect(rows).toEqual([
+				[
+					`\`AUTH_ERROR\` with \`Custom address\` in \`${error}.guidance[0]\``,
+					'Custom address',
+				],
+				[
+					`\`AUTH_ERROR\` with \`[MISSING]\` in \`${error}.guidance[0]\``,
+					'No key',
+				],
+				['Any other `AUTH_ERROR`', 'Key rejected'],
+			]);
+			expect(nextStep(`${skill}/SKILL.md`, 'Custom address')).toBe(
+				`Show the user that address and ask whether they trust it, before you suggest a key: see "Access key and permissions" in ${troubleshooting}`,
+			);
 			for (const label of ['Key rejected', 'No key']) {
 				expect(nextStep(`${skill}/SKILL.md`, label)).toBe(
 					`Ask the user to run \`constellation auth\` in their own terminal, then call the \`${tool}\` tool again. If the error comes back, reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
@@ -1193,6 +1427,16 @@ describe('export-skills', () => {
 				);
 			},
 		);
+
+		it('should name both causes of AUTH_ERROR and check the address first', () => {
+			const [, cause, step] = row(file, '`AUTH_ERROR`');
+			expect(cause).toMatch(
+				/^There is no usable access key, or the key was rejected\. `error(?:Details)?\.guidance\[0\]` says which$/,
+			);
+			expect(step).toMatch(
+				/^If that line says `Custom address`, first see "Access key and permissions" .*\. Otherwise, ask the user to run /,
+			);
+		});
 
 		it('should say that INTERNAL_ERROR can be an error in the code', () => {
 			const [, cause, step] = row(file, '`INTERNAL_ERROR`');

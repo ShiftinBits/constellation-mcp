@@ -28,6 +28,11 @@ const CONTINUE =
 // No usable key and a rejected one have the same code
 const NO_KEY = '`AUTH_ERROR` with `[MISSING]` in `error.guidance[0]`';
 const REJECTED_KEY = 'Any other `AUTH_ERROR`';
+// Comes first, because either of them can also have a custom address
+const CUSTOM_ADDRESS =
+	'`AUTH_ERROR` with `Custom address` in `error.guidance[0]`';
+const CUSTOM_ADDRESS_LINE =
+	'✗ AUTH_ERROR · This project sends requests to <the address in that line> · only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, then reopen Claude Code from a new terminal';
 // The server may find the new key by itself. If not, Claude Code still passes
 // on the environment it was started with
 const NEW_KEY =
@@ -46,8 +51,9 @@ const NEXT_STEP =
 
 const ON_ERROR = `**If the call fails**, report it under the brand line as \`✗ <error.code> · <headline> · <next step>\`: the headline is \`error.message\` without its \`[CODE]\` prefix, the next step ${NEXT_STEP}, with any other guidance indented below.
 
-For these errors the guidance isn't enough, so report exactly this line instead:
+For these errors the guidance isn't enough, so report exactly this line instead, using the first one that fits:
 
+- ${CUSTOM_ADDRESS}: \`${CUSTOM_ADDRESS_LINE}\`
 - ${NO_KEY}: \`${NO_KEY_LINE}\`
 - ${REJECTED_KEY}: \`${AUTH_LINE}\`
 - \`PROJECT_NOT_INDEXED\`: \`${UNKNOWN_PROJECT_LINE}\``;
@@ -306,10 +312,11 @@ ${layout(
 	"ℹ Run /constellation:diagnose to check the project's index.",
 )}
 
-**If the response has an error**, report it under the brand line:
+**If the response has an error**, report it under the brand line, using the first row that fits:
 
 | Error Code | Line |
 |------------|------|
+| ${CUSTOM_ADDRESS} | \`${CUSTOM_ADDRESS_LINE}\` |
 | ${NO_KEY} | \`${NO_KEY_LINE}\` |
 | ${REJECTED_KEY} | \`${AUTH_LINE}\` |
 | \`AUTHZ_ERROR\` | \`${AUTHZ_LINE}\` |
@@ -393,7 +400,11 @@ ${health(
 	"⚠ The index couldn't be checked · <the text in result.limitations> · try again later",
 )}
 
-### If the response has an error, check \`error.code\`:
+### If the response has an error, check \`error.code\` and use the first one that fits:
+
+**${CUSTOM_ADDRESS}:**
+
+${health(OK, NOT_CHECKED, '⚠ custom address', NOT_CHECKED, CUSTOM_ADDRESS_LINE)}
 
 **${NO_KEY}:**
 
@@ -485,13 +496,13 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
 			'First-time setup': `In the terminal and the desktop app, the Constellation onboarding band above the prompt offers **Sign in** and **Index this project** buttons (on Windows it names the command to run in a terminal instead). The manual steps below still apply, in this order. Skip any that are already done. Where a step says to ask, wait for the user's answer before you act.
 
 1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
-2. Ask the user to run \`constellation auth\` in their own terminal.
-3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on.
-4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Do this even if the \`code_intel\` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see before that. See "Access key and permissions" below.
+2. Check in your own shell whether \`CONSTELLATION_ACCESS_KEY\` is set, without printing its value: \`test -n "$CONSTELLATION_ACCESS_KEY" && echo set\`, or \`Test-Path Env:CONSTELLATION_ACCESS_KEY\` in PowerShell. If it is set, the user has signed in before. Otherwise, ask the user to run \`constellation auth\` in their own terminal.
+3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on. If it existed before and has changed, restart the MCP server, unless step 4 has the user reopen Claude Code.
+4. If the variable was already set in step 2, skip this step. Otherwise, ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Do this even if the \`code_intel\` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet. See "Access key and permissions" below.
 5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
 6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 
-"Project and index" below says what else to expect from \`constellation index\`.`,
+The MCP server finds a new \`constellation.json\` by itself, but if it was started before the file existed, every call needs the absolute path of the project root as \`cwd\`. "Project and index" below says what else to expect from \`constellation index\`.`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.
 
 1. Restart Claude Code. MCP connections are made at startup.
