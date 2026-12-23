@@ -11,15 +11,14 @@ Find the cause, fix it, then check again. While Constellation is unavailable, ca
 
 If the `code_intel` tool can't be called at all, go to "The MCP server won't start". Otherwise read `error.code` in its response:
 
-| Code                                                   | Go to                       |
-| ------------------------------------------------------ | --------------------------- |
-| `AUTH_ERROR`, `AUTHZ_ERROR`                            | Access key and permissions  |
-| `EXECUTION_ERROR` with "Configuration not initialized" | Access key and permissions  |
-| `NOT_CONFIGURED`, `CWD_NOT_INDEXED`                    | Project configuration       |
-| `PROJECT_NOT_INDEXED`                                  | Project and index           |
-| `API_UNREACHABLE`, `SERVICE_UNAVAILABLE`               | Connection                  |
-| `SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`                   | Nothing found               |
-| Anything else                                          | `references/error-codes.md` |
+| Code                                     | Go to                       |
+| ---------------------------------------- | --------------------------- |
+| `AUTH_ERROR`, `AUTHZ_ERROR`              | Access key and permissions  |
+| `NOT_CONFIGURED`, `CWD_NOT_INDEXED`      | Project configuration       |
+| `PROJECT_NOT_INDEXED`                    | Project and index           |
+| `API_UNREACHABLE`, `SERVICE_UNAVAILABLE` | Connection                  |
+| `SYMBOL_NOT_FOUND`, `FILE_NOT_FOUND`     | Nothing found               |
+| Anything else                            | `references/error-codes.md` |
 
 Some apps show only the structured part of a failed call. There, `error` is just the message, and the other fields are in `errorDetails`, such as `errorDetails.code`.
 
@@ -40,19 +39,29 @@ If Constellation has never been set up here, use the `constellation-get-started`
    npx -y @constellationdev/mcp@latest < /dev/null
    ```
 
-3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest` and passes `CONSTELLATION_ACCESS_KEY`.
+3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest`. If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on.
 
 ## Access key and permissions
 
-**`AUTH_ERROR`:** the access key was rejected. `error.guidance[0]` says whether the server sees a key and whether it looks valid. It also shows the last four characters of that key: note them before you start.
+**`AUTH_ERROR`:** there is no usable access key, or the key was rejected. `error.guidance[0]` says which:
+
+- `[MISSING]`: the MCP server found no usable key. If it refused the file `~/.constellation/credentials.json`, the line says why.
+- `[INVALID]`: the `CONSTELLATION_ACCESS_KEY` environment variable is set, but its value doesn't have the form of a key.
+- `[OK]`: the key has the right form, but it was rejected. The line says whether it came from the variable or from the file, and shows the last four characters of that key: note them before you start.
+
+To fix it:
 
 1. Ask the user to run `constellation auth` in their own terminal. Don't run it yourself: it asks before it replaces a stored key, so without a terminal it keeps the rejected key and still reports success.
-2. Ask the user to reopen the assistant, as described below.
+2. Call the `code_intel` tool again. Newer CLI versions also save the key to `~/.constellation/credentials.json`, and the MCP server picks that up while it is running. If the error comes back, ask the user to reopen the assistant, as described below.
 3. If the key has expired or been revoked, create a new one in the Constellation web app.
 
-**No key at all:** this appears as `EXECUTION_ERROR` with the message "Configuration not initialized". The fix is the same.
+**When reopening is always needed.** In these cases, don't wait for the error to come back:
 
-**Reopen the assistant after every new key.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps.
+- `error.guidance[0]` contains `[INVALID]`, or `[OK]` with `CONSTELLATION_ACCESS_KEY`. The variable takes priority over the file, so the MCP server keeps using the old key.
+- `constellation.json` sets a custom API address in `apiUrl`. The file isn't used there, only the variable.
+- You are going to index the project. The CLI reads the key only from the variable, even when the `code_intel` tool already works.
+
+**How to reopen the assistant.** The MCP server gets its environment from the app that starts it, so starting only the server again passes on the old key. The user has to open a new terminal and start the assistant from there, or fully quit and reopen the desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps.
 
 - On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored. There, the user runs `source ~/.profile` first, or logs out and in again.
 - If the error comes back, compare the last four characters in `error.guidance[0]`. If they are still the old ones, the app was started from an old environment, so repeat this step.

@@ -25,9 +25,13 @@ const REFERENCES = {
 const CONTINUE =
 	'continues this conversation (in a terminal: `claude --continue` in the same folder)';
 
-const NO_KEY = '`EXECUTION_ERROR` with "Configuration not initialized"';
-// Claude Code passes on the key it was started with
-const NEW_KEY = 'const auth, then reopen Claude Code from a new terminal';
+// No usable key and a rejected one have the same code
+const NO_KEY = '`AUTH_ERROR` with `[MISSING]` in `error.guidance[0]`';
+const REJECTED_KEY = 'Any other `AUTH_ERROR`';
+// The server may find the new key by itself. If not, Claude Code still passes
+// on the environment it was started with
+const NEW_KEY =
+	'const auth, then try again. If the error comes back, reopen Claude Code from a new terminal';
 const AUTH_LINE = `✗ AUTH_ERROR · Your access key wasn't accepted · ${NEW_KEY}`;
 const AUTHZ_LINE =
 	"✗ AUTHZ_ERROR · Your access key can't be used for this project · check the project and the key at app.constellationdev.io";
@@ -35,7 +39,7 @@ const UNKNOWN_PROJECT_LINE =
 	"✗ PROJECT_NOT_INDEXED · Constellation doesn't know this project · check projectId in constellation.json and your organization access";
 const UNREACHABLE_LINE =
 	"✗ API_UNREACHABLE · Constellation's API can't be reached · check your network and the apiUrl in constellation.json";
-const NO_KEY_LINE = `✗ No access key is set · ${NEW_KEY}`;
+const NO_KEY_LINE = `✗ AUTH_ERROR · No usable access key was found · ${NEW_KEY}`;
 
 const NEXT_STEP =
 	"the first command in `error.guidance` (written with the CLI's `const` shorthand, as in `const auth`)";
@@ -44,8 +48,8 @@ const ON_ERROR = `**If the call fails**, report it under the brand line as \`✗
 
 For these errors the guidance isn't enough, so report exactly this line instead:
 
-- \`AUTH_ERROR\`: \`${AUTH_LINE}\`
 - ${NO_KEY}: \`${NO_KEY_LINE}\`
+- ${REJECTED_KEY}: \`${AUTH_LINE}\`
 - \`PROJECT_NOT_INDEXED\`: \`${UNKNOWN_PROJECT_LINE}\``;
 
 /** A layout: the brand line for `topic`, then the given lines. */
@@ -306,8 +310,8 @@ ${layout(
 
 | Error Code | Line |
 |------------|------|
-| \`AUTH_ERROR\` | \`${AUTH_LINE}\` |
 | ${NO_KEY} | \`${NO_KEY_LINE}\` |
+| ${REJECTED_KEY} | \`${AUTH_LINE}\` |
 | \`AUTHZ_ERROR\` | \`${AUTHZ_LINE}\` |
 | \`PROJECT_NOT_INDEXED\` | \`${UNKNOWN_PROJECT_LINE}\` |
 | \`API_UNREACHABLE\` | \`${UNREACHABLE_LINE}\` |
@@ -391,13 +395,13 @@ ${health(
 
 ### If the response has an error, check \`error.code\`:
 
-**AUTH_ERROR:**
-
-${health(OK, OK, '✗ error', NOT_CHECKED, AUTH_LINE)}
-
-**EXECUTION_ERROR with "Configuration not initialized":**
+**${NO_KEY}:**
 
 ${health(OK, NOT_CHECKED, '✗ missing', NOT_CHECKED, NO_KEY_LINE)}
+
+**${REJECTED_KEY}:**
+
+${health(OK, OK, '✗ error', NOT_CHECKED, AUTH_LINE)}
 
 **AUTHZ_ERROR:**
 
@@ -483,7 +487,7 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
 1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
 2. Ask the user to run \`constellation auth\` in their own terminal.
 3. Ask the user to run \`constellation init\` in their own terminal, in the project root. Check that \`constellation.json\` exists before you go on.
-4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below.
+4. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app. After that, the user ${CONTINUE}, or starts a new one and asks for the setup again. Do this even if the \`code_intel\` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see before that. See "Access key and permissions" below.
 5. Ask before committing \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out.
 6. Ask before running \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 

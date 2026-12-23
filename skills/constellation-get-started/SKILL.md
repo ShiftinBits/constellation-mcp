@@ -10,9 +10,9 @@ Walk the user through these steps in order. Skip any that are already done. Wher
 Don't run `constellation auth` or `constellation init` yourself. Both can ask questions. Without a terminal they stop, change nothing and still report success.
 
 1. Ask before installing the CLI globally with `npm install -g @constellationdev/cli`. If the user would rather not, run it on demand with `npx @constellationdev/cli`.
-2. To sign in, ask the user to run `constellation auth` in their own terminal. It stores the access key in the `CONSTELLATION_ACCESS_KEY` environment variable. A valid key starts with `ak:`.
+2. To sign in, ask the user to run `constellation auth` in their own terminal. It stores the access key in the `CONSTELLATION_ACCESS_KEY` environment variable. Newer versions also save it to `~/.constellation/credentials.json`, where the MCP server can read it. A valid key starts with `ak:`.
 3. Ask the user to run `constellation init` in their own terminal, in the project root. It asks for the project ID, which is in the Constellation web app. Check that `constellation.json` exists before you go on.
-4. Ask the user to reopen the assistant, because neither you nor the MCP server can see the new key yet. The user has to open a new terminal and start the assistant from there, or fully quit and reopen a desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps and carry on with step 5. On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored: there, the user runs `source ~/.profile` first, or logs out and in again.
+4. Ask the user to reopen the assistant, even if the `code_intel` tool already works. You do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, which you can't see yet. The user has to open a new terminal and start the assistant from there, or fully quit and reopen a desktop app. After that, the user continues this conversation, or starts a new one and asks for the setup again. Skip the finished steps and carry on with step 5. On Linux, a new terminal that isn't a login shell doesn't read `~/.profile`, where the key is stored: there, the user runs `source ~/.profile` first, or logs out and in again.
 5. Ask before committing `constellation.json` and any other files `constellation init` created, and say which branch is checked out. Uncommitted files stop the next step.
 6. Ask before running `constellation index --wait`. Say that it runs `git pull` on the current branch, and that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
    - It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`. It also stops if `git pull` fails, for example because the branch has no upstream. Ask the user before you push the branch or set an upstream.
@@ -23,6 +23,8 @@ Don't run `constellation auth` or `constellation init` yourself. Both can ask qu
 7. Check the setup with the `constellation-status` skill.
 
 ## If the key is still missing
+
+The CLI reads the key only from the environment variable, so indexing can fail without a key even when the `code_intel` tool works.
 
 A program only sees environment variables that were set before it started. Repeat step 4, and make sure that the new terminal was opened after the key was stored.
 

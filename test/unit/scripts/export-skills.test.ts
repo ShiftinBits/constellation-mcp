@@ -348,14 +348,14 @@ describe('export-skills', () => {
 	it('should ask before each setup step in claude', () => {
 		run('--host', 'claude', '--out', out);
 		const text = read('constellation-troubleshooting/SKILL.md');
-		// In this order: the agent sees the new key only after the reopening
+		// In this order: the CLI sees the new key only after the reopening
 		expect(text).toMatch(
 			new RegExp(
 				[
 					/^1\. Ask before installing .*/,
 					/2\. Ask the user to run `const auth` in their own terminal\./,
 					/3\. Ask the user to run `const init` .*/,
-					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Neither you nor the MCP server can see the new key before that: see "Access key and permissions" below\./,
+					/4\. Ask the user to reopen Claude Code from a new terminal, or to fully quit and reopen the desktop app\. .* Do this even if the `mcp__\w+` tool already works: you do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable,.* See "Access key and permissions" below\./,
 					/5\. Ask before committing .*any other files `const init` created.*which branch is checked out\./,
 					/6\. Ask before running `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files.*$/,
 				]
@@ -376,7 +376,7 @@ describe('export-skills', () => {
 		expect(steps[1]).toMatch(/`constellation auth`/);
 		expect(steps[2]).toMatch(/`constellation init`/);
 		expect(steps[3]).toMatch(
-			/^Ask the user to reopen the assistant, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
+			/^Ask the user to reopen the assistant, even if the `\w+` tool already works\. You do the indexing in step 6 yourself, and the CLI reads the key only from the environment variable, .*open a new terminal and start the assistant from there, or fully quit and reopen a desktop app\b.*Skip the finished steps and carry on with step 5\b.*Linux.* login shell doesn't read `~\/\.profile`, .*`source ~\/\.profile` first, or logs out and in again\.$/m,
 		);
 		expect(steps[4]).toMatch(/^Ask before committing /);
 		expect(steps[5]).toMatch(/^Ask before running `constellation index /);
@@ -394,7 +394,10 @@ describe('export-skills', () => {
 		const [, section] = /^## Access key and permissions\n\n(.*?)^## /ms.exec(
 			read(`${skill}/SKILL.md`),
 		)!;
-		expect(section).toMatch(/^2\. Ask the user to reopen the assistant\b/m);
+		// Released CLI versions may not write the file, so this can't be the only fix
+		expect(section).toMatch(
+			/^2\. Call the `\w+` tool again\. Newer CLI versions also save the key to `~\/\.constellation\/credentials\.json`, .* If the error comes back, ask the user to reopen the assistant\b/m,
+		);
 		expect(section).toMatch(
 			/environment from the app that starts it, .*open a new terminal and start the assistant from there, or fully quit and reopen the desktop app\b/,
 		);
@@ -409,6 +412,50 @@ describe('export-skills', () => {
 		);
 		expect(section).not.toMatch(/restart/i);
 	});
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting', 'error'],
+		['codex', 'troubleshooting', 'errorDetails'],
+		['claude', 'constellation-troubleshooting', 'error'],
+	])(
+		'should tell a missing key from a rejected one in %s %s',
+		(host, skill, error) => {
+			run('--host', host, '--out', out);
+			expect(read(`${skill}/SKILL.md`)).toMatch(
+				new RegExp(
+					`^\\*\\*\`AUTH_ERROR\`:\\*\\* .*\`${error}\\.guidance\\[0\\]\` says which:\n\n` +
+						'- `\\[MISSING\\]`: .*found no usable key\\..* refused the file .*says why\\.\n' +
+						'- `\\[INVALID\\]`: the `CONSTELLATION_ACCESS_KEY` environment variable .*\n' +
+						'- `\\[OK\\]`: .*rejected\\. .*from the variable or from the file, ',
+					'm',
+				),
+			);
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting', 'error'],
+		['codex', 'troubleshooting', 'errorDetails'],
+		['claude', 'constellation-troubleshooting', 'error'],
+	])(
+		'should say when reopening is always needed in %s %s',
+		(host, skill, error) => {
+			run('--host', host, '--out', out);
+			const [, cases] =
+				/^\*\*When reopening is always needed\.\*\* .*\n\n((?:- .*\n)+)/m.exec(
+					read(`${skill}/SKILL.md`),
+				)!;
+			expect(cases.trim().split('\n')).toEqual([
+				expect.stringContaining(
+					`\`${error}.guidance[0]\` contains \`[INVALID]\`, or \`[OK]\` with \`CONSTELLATION_ACCESS_KEY\`.`,
+				),
+				expect.stringContaining('custom API address in `apiUrl`'),
+				expect.stringMatching(
+					/ index the project\. The CLI reads the key only from the variable\b/,
+				),
+			]);
+		},
+	);
 
 	it.each([
 		['agent-plugin', 'constellation-get-started', ''],
@@ -445,7 +492,7 @@ describe('export-skills', () => {
 			)) {
 				found += 1;
 				expect(rest).toMatch(
-					/^, then reopen Claude Code from a new terminal\b/,
+					/^, then try again\. If the error comes back, reopen Claude Code from a new terminal\b/,
 				);
 			}
 		}
@@ -799,8 +846,7 @@ describe('export-skills', () => {
 		);
 	});
 
-	const SETUP_ERRORS =
-		'`AUTH_ERROR`, `PROJECT_NOT_INDEXED`, and `EXECUTION_ERROR` with the message "Configuration not initialized"';
+	const SETUP_ERRORS = '`AUTH_ERROR` and `PROJECT_NOT_INDEXED`';
 
 	it.each([
 		['agent-plugin', 'architecture-overview'],
@@ -831,7 +877,7 @@ describe('export-skills', () => {
 		run('--host', host, '--out', out);
 		const step = nextStep(
 			`${skill}/SKILL.md`,
-			'`AUTH_ERROR`, `PROJECT_NOT_INDEXED`, or `EXECUTION_ERROR` with "Configuration not initialized"',
+			'`AUTH_ERROR` or `PROJECT_NOT_INDEXED`',
 		);
 		expect(step).toContain(`suggest ${troubleshooting}`);
 	});
@@ -845,10 +891,10 @@ describe('export-skills', () => {
 			)!;
 			expect(lines.trim().split('\n')).toEqual([
 				expect.stringMatching(
-					/^- `AUTH_ERROR`: `✗ AUTH_ERROR · .* · const auth,/,
+					/^- `AUTH_ERROR` with `\[MISSING\]` in `error\.guidance\[0\]`: `✗ AUTH_ERROR · No usable access key was found · const auth,/,
 				),
 				expect.stringMatching(
-					/^- `EXECUTION_ERROR` with "Configuration not initialized": `✗ No access key is set · const auth,/,
+					/^- Any other `AUTH_ERROR`: `✗ AUTH_ERROR · Your access key wasn't accepted · const auth,/,
 				),
 				expect.stringMatching(
 					/^- `PROJECT_NOT_INDEXED`: `✗ PROJECT_NOT_INDEXED · .* · check projectId in constellation\.json\b/,
@@ -897,6 +943,19 @@ describe('export-skills', () => {
 			run('--host', host, '--out', out);
 		});
 		const markdown = () => files().filter((file) => file.endsWith('.md'));
+
+		it('should not link a missing key to EXECUTION_ERROR', () => {
+			for (const file of markdown()) {
+				const text = read(file);
+				expect(`${file}: ${text}`).not.toMatch(/not initialized/i);
+				for (const line of text.split('\n')) {
+					if (!line.includes('EXECUTION_ERROR')) continue;
+					expect(`${file}: ${line}`).not.toMatch(
+						/access key|\bauth\b|\[MISSING\]/i,
+					);
+				}
+			}
+		});
 
 		it('should not report the fixed quality figures', () => {
 			for (const file of markdown()) {
@@ -1065,9 +1124,11 @@ describe('export-skills', () => {
 		'should reopen after a new key in %s %s',
 		(host, skill, troubleshooting) => {
 			run('--host', host, '--out', out);
+			const tool =
+				host === 'codex' ? 'mcp__constellation__code_intel' : 'code_intel';
 			for (const label of ['Key rejected', 'No key']) {
 				expect(nextStep(`${skill}/SKILL.md`, label)).toBe(
-					`Ask the user to run \`constellation auth\` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
+					`Ask the user to run \`constellation auth\` in their own terminal, then call the \`${tool}\` tool again. If the error comes back, reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
 				);
 			}
 		},
@@ -1121,11 +1182,14 @@ describe('export-skills', () => {
 			expect(nextStep(file, label)).toContain(`${when} restart ${app}`);
 		});
 
-		it.each(['`AUTH_ERROR`', '`AUTH_EXPIRED`', '`EXECUTION_ERROR`'])(
+		it.each(['`AUTH_ERROR`', '`AUTH_EXPIRED`'])(
 			'should reopen after a new key for %s',
 			(label) => {
+				expect(nextStep(file, label)).toMatch(
+					/ auth` in their own terminal, then call the `\w+` tool again\. If the error comes back, reopen the assistant from a new terminal: /,
+				);
 				expect(nextStep(file, label)).toContain(
-					` auth\` in their own terminal, then reopen the assistant from a new terminal: see "Access key and permissions" in ${troubleshooting}`,
+					`: see "Access key and permissions" in ${troubleshooting}`,
 				);
 			},
 		);
@@ -1143,18 +1207,15 @@ describe('export-skills', () => {
 		it('should say what to check for EXECUTION_ERROR', () => {
 			const step = nextStep(file, '`EXECUTION_ERROR`');
 			expect(step).toMatch(
-				/ Otherwise, check the method name, the parameters and the syntax$/,
+				/^Read `error(?:Details)?\.message`, then check the method name, the parameters and the syntax$/,
 			);
 			expect(step).not.toContain('await');
 		});
 
 		it('should lead from a missing key to the access key section', () => {
-			expect(
-				nextStep(
-					`${skill}/SKILL.md`,
-					'`EXECUTION_ERROR` with "Configuration not initialized"',
-				),
-			).toBe('Access key and permissions');
+			expect(nextStep(`${skill}/SKILL.md`, '`AUTH_ERROR`, `AUTHZ_ERROR`')).toBe(
+				'Access key and permissions',
+			);
 		});
 
 		it('should rebuild and restart after adding a language', () => {
