@@ -356,7 +356,7 @@ describe('export-skills', () => {
 			/^- commit .*any other files `const init` created.*which branch is checked out/m,
 		);
 		expect(steps).toMatch(
-			/^- run `const index`, every time\..*`git pull` on the current branch\..*first index, use `const index --wait`.*type annotations.*not the source files/m,
+			/^- run `const index --wait`, every time\..*`git pull` on the current branch\..*first index, also say.*type annotations.*not the source files/m,
 		);
 	});
 
@@ -391,7 +391,10 @@ describe('export-skills', () => {
 			/^- It indexes committed code only\. It stops if there are uncommitted changes/m,
 		);
 		expect(section).toMatch(
-			/^- A first index or a full rebuild can take several minutes\. Without `--wait`, both return while the server is still working\./m,
+			/^- Always use `--wait`\. Without it, the command can return while the server is still working\.$/m,
+		);
+		expect(section).toMatch(
+			/^- After a repeat run, compare `asOfCommit` .*with the current commit.* status check also passes with the old one\. If the command says "No changes detected", the index is current\b/m,
 		);
 		expect(section).toMatch(
 			/^- If it stops at "Would you like to update now\?", run it again\.$/m,
@@ -408,11 +411,71 @@ describe('export-skills', () => {
 		expect(step).toMatch(
 			/^ {3}- It indexes committed code only\. It stops if there are uncommitted changes/m,
 		);
-		expect(step).toMatch(
-			/^ {3}- A first index can take several minutes\. Without `--wait`/m,
-		);
 		expect(step).toMatch(/"Would you like to update now\?", run it again\.$/m);
-		expect(step).toMatch(/^ {3}- Ask again before every later run\./m);
+		expect(step).toMatch(
+			/^ {3}- Ask again before every later run, and always use `--wait`\./m,
+		);
+	});
+
+	it.each([
+		[
+			'agent-plugin',
+			'constellation-get-started',
+			'the `constellation-status` skill',
+		],
+		[
+			'agent-plugin',
+			'constellation-troubleshooting',
+			'the `constellation-status` skill',
+		],
+		['codex', 'get-started', '`$constellation:diagnose`'],
+		['codex', 'troubleshooting', '`$constellation:diagnose`'],
+		['claude', 'constellation-troubleshooting', '`/constellation:diagnose`'],
+	])('should say how to run the index in %s %s', (host, skill, status) => {
+		run('--host', host, '--out', out);
+		const text = read(`${skill}/SKILL.md`);
+		expect(text).toMatch(
+			/^ *- It can take several minutes, so run it in the background or with a long time limit\. Stopping it cancels the index\b/m,
+		);
+		expect(text).toContain(
+			`- If it says that this commit is already being indexed, or that the index is still processing, don't run it again: check later with ${status}.\n`,
+		);
+		expect(text).toMatch(
+			/^ *- It indexes committed code only\..* It also stops if `git pull` fails, .*no upstream\. Ask the user before you push the branch or set an upstream\.$/m,
+		);
+	});
+
+	it.each([
+		['agent-plugin', 'constellation-troubleshooting', 'the MCP server'],
+		['codex', 'troubleshooting', 'Codex'],
+		['claude', 'constellation-troubleshooting', 'Claude Code'],
+	])(
+		'should restart after a configuration change in %s %s',
+		(host, skill, app) => {
+			run('--host', host, '--out', out);
+			const text = read(`${skill}/SKILL.md`);
+			expect(text).toContain(
+				`## Project configuration\n\nThe server reads \`constellation.json\` once. After any change to it, restart ${app}.\n`,
+			);
+			const pointer = `If you change it, restart ${app}: see "Project configuration".`;
+			for (const step of [
+				/^1\. Check that `projectId` in .*$/m,
+				/^3\. If the project sets `apiUrl` in .*$/m,
+			]) {
+				expect(step.exec(text)![0].endsWith(pointer)).toBe(true);
+			}
+		},
+	);
+
+	it.each([
+		['agent-plugin', 'impact-analysis'],
+		['codex', 'impact'],
+		['claude', 'impact-analysis'],
+	])('should find imports of a moved index file in %s %s', (host, skill) => {
+		run('--host', host, '--out', out);
+		expect(read(`${skill}/SKILL.md`)).toMatch(
+			/^When you move a whole file, .* For an `index` file, search for the folder's name too\.$/m,
+		);
 	});
 
 	it.each([
@@ -481,13 +544,17 @@ describe('export-skills', () => {
 	])('should rate symbols that are not exported in %s %s', (host, skill) => {
 		run('--host', host, '--out', out);
 		const text = read(`${skill}/SKILL.md`);
+		const command = skill === 'impact' && host === 'claude';
+		const source = command
+			? 'that number'
+			: 'the file counts in the rule of thumb below, and give that number as the reason';
 		expect(text).toContain(
-			"`breakingChangeRisk` is missing when the symbol isn't exported. Then count the `directDependents` whose `relationshipType` isn't `IMPORTS`, take the level from ",
+			`\`breakingChangeRisk\` is missing when the symbol isn't exported. Then count the \`directDependents\` whose \`relationshipType\` isn't \`IMPORTS\`, take the level from ${source}`,
 		);
 		// Each level has to come with its own count
-		if (skill === 'impact' && host === 'claude') {
+		if (command) {
 			expect(text).toContain(
-				'(fewer than 5 is low, 5 to 15 medium, more than 15 high)',
+				'take the level from that number (fewer than 5 is low, 5 to 15 medium, more than 15 high)',
 			);
 		} else {
 			expect(text).toMatch(/^- \*\*Low\*\*: fewer than 5 files\b/m);
@@ -598,7 +665,7 @@ describe('export-skills', () => {
 					// The overview only suggests the command to the user, and the
 					// other two have "ask the user" elsewhere
 					if (
-						/\bsuggest running `|^\*\*Before you run `\w+ index`:\*\* ask the user every time|^- run `\w+ index`, every time/.test(
+						/\bsuggest running `|^\*\*Before you run `\w+ index`:\*\* ask the user every time|^- run `\w+ index --wait`, every time/.test(
 							line,
 						)
 					) {
@@ -618,6 +685,37 @@ describe('export-skills', () => {
 			expect(found).toBeGreaterThanOrEqual(12);
 		});
 
+		it('should wait for the server in every run of the index', () => {
+			// Text that only names the command, or suggests it to the user
+			const allowed = [
+				/\*\*Before you run `\w+ index`:\*\*/,
+				/\bsuggest running `\w+ index`/,
+				/\bwhat else to expect from `\w+ index`/,
+				/\bits `const` shorthand \(`const auth`, `const index`\)/,
+				/⚠ .* · const index(?=`|$)/, // a line of a report to the user
+			];
+			let found = 0;
+			for (const file of markdown()) {
+				for (const line of read(file).split('\n')) {
+					const rest = allowed.reduce(
+						(text, pattern) => text.replace(pattern, ''),
+						line.replace(
+							/`(?:constellation|const) index (?:--full )?--wait`/g,
+							() => {
+								found += 1;
+								return '';
+							},
+						),
+					);
+					expect(`${file}: ${rest}`).not.toMatch(
+						/(?:\b(?:constellation|const)|@constellationdev\/cli\S*) index\b/i,
+					);
+				}
+			}
+			// Troubleshooting alone has five, and its error reference seven
+			expect(found).toBeGreaterThanOrEqual(12);
+		});
+
 		it('should have the user run the commands that ask questions', () => {
 			// Everything a skill may say about the two commands. Any other
 			// wording could make the agent run them
@@ -632,7 +730,7 @@ describe('export-skills', () => {
 			let found = 0;
 			for (const file of markdown()) {
 				for (const [line] of read(file).matchAll(
-					/^.*\b(?:constellation|const) (?:auth|init)\b.*$/gim,
+					/^.*(?:\b(?:constellation|const)|@constellationdev\/cli\S*) (?:auth|init)\b.*$/gim,
 				)) {
 					const rest = allowed.reduce(
 						(text, pattern) => text.replace(pattern, ''),
@@ -645,7 +743,7 @@ describe('export-skills', () => {
 						),
 					);
 					expect(`${file}: ${rest}`).not.toMatch(
-						/\b(?:constellation|const) (?:auth|init)\b/i,
+						/(?:\b(?:constellation|const)|@constellationdev\/cli\S*) (?:auth|init)\b/i,
 					);
 				}
 			}
@@ -664,30 +762,94 @@ describe('export-skills', () => {
 		);
 	});
 
-	const ERROR_CODES = 'references/error-codes.md';
-	it.each([
-		['agent-plugin', 'constellation-status/SKILL.md', 'Not indexed'],
-		['codex', 'status/SKILL.md', 'Not indexed'],
-		['codex', 'diagnose/SKILL.md', 'Not indexed'],
-		...[
-			['agent-plugin', `constellation-troubleshooting/${ERROR_CODES}`],
-			['codex', `troubleshooting/${ERROR_CODES}`],
-			['claude', `constellation-troubleshooting/${ERROR_CODES}`],
-		].flatMap(([host, file]) => [
-			[host, file, '`PROJECT_NOT_INDEXED`'],
-			[host, file, '`BRANCH_NOT_FOUND`'],
-		]),
-	])('should ask before a first index in %s %s: %s', (host, file, label) => {
-		run('--host', host, '--out', out);
+	/** The last cell of the table row for `label`, which says what to do. */
+	const nextStep = (file: string, label: string) => {
 		const rows = read(file)
 			.split('\n')
 			.map((line) => line.split('|').map((cell) => cell.trim()))
 			.filter((cells) => cells.includes(label));
 		expect(rows).toHaveLength(1);
-		// The last cell of the row says what to do
-		expect(rows[0].at(-2)).toMatch(
-			/\bask the user, then run `\w+ index --wait`/i,
+		return rows[0].at(-2)!;
+	};
+
+	it.each([
+		[
+			'agent-plugin',
+			'constellation-status',
+			'the `constellation-troubleshooting` skill',
+		],
+		['codex', 'status', '`$constellation:troubleshooting`'],
+		['codex', 'diagnose', '`$constellation:troubleshooting`'],
+	])(
+		'should say what a first index does in %s %s',
+		(host, skill, troubleshooting) => {
+			run('--host', host, '--out', out);
+			const step = nextStep(`${skill}/SKILL.md`, 'Not indexed');
+			// A status check during the first index ends up in this row too
+			expect(step).toMatch(
+				/^If an index is still running, check again later\. Otherwise, ask the user, then run `\w+ index --wait`\. Say that it runs `git pull` first\./,
+			);
+			expect(step).toContain(
+				`For a first index, also say what it uploads: see "Project and index" in ${troubleshooting}`,
+			);
+		},
+	);
+
+	describe.each([
+		[
+			'agent-plugin',
+			'constellation-troubleshooting',
+			'the `constellation-troubleshooting` skill',
+			'the MCP server',
+		],
+		['codex', 'troubleshooting', '`$constellation:troubleshooting`', 'Codex'],
+		[
+			'claude',
+			'constellation-troubleshooting',
+			'the `constellation-troubleshooting` skill',
+			'Claude Code',
+		],
+	])('error reference for %s', (host, skill, troubleshooting, app) => {
+		const file = `${skill}/references/error-codes.md`;
+
+		beforeEach(() => {
+			run('--host', host, '--out', out);
+		});
+
+		it('should say what indexing does before the first table', () => {
+			const [intro] = read(file).split('\n## ');
+			expect(intro).toMatch(
+				/^Ask the user every time before you run `\w+ index --wait`, and say that it runs `git pull` on the current branch\./m,
+			);
+			expect(intro).toContain(
+				`For a first index, also say what it uploads: see "Project and index" in ${troubleshooting}.`,
+			);
+		});
+
+		it.each(['`PROJECT_NOT_INDEXED`', '`BRANCH_NOT_FOUND`'])(
+			'should ask before a first index for %s',
+			(label) => {
+				expect(nextStep(file, label)).toMatch(
+					/\bask the user, then run `\w+ index --wait`/i,
+				);
+			},
 		);
+
+		it.each([
+			['`NOT_CONFIGURED`', 'Once the file is repaired,'],
+			['`API_UNREACHABLE`', 'If you change `apiUrl`,'],
+			['`PROJECT_NOT_INDEXED`', 'If you change `projectId`,'],
+		])('should restart after a configuration change for %s', (label, when) => {
+			expect(nextStep(file, label)).toContain(`${when} restart ${app}`);
+		});
+
+		it('should rebuild and restart after adding a language', () => {
+			const step = nextStep(file, '`UNSUPPORTED_LANGUAGE`');
+			expect(step).toMatch(
+				/\bask the user, then add the extension, commit it, run `\w+ index --full --wait` and restart /,
+			);
+			expect(step).toContain(`and restart ${app}. Without \`--full\``);
+		});
 	});
 
 	it.each([

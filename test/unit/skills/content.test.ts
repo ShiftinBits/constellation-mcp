@@ -182,6 +182,7 @@ const OTHER_NAMES = new Set([
 	'IMPORTS', // relationship type
 	...['const', 'constellation', 'impactGate'], // CLI and plugin
 	...['api', 'await'], // code
+	'index', // file name
 ]);
 
 /** The fields outside `result` that the skills may name. */

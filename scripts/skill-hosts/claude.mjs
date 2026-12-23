@@ -470,7 +470,7 @@ Ask the user, and wait for the answer, before you:
 
 - install the CLI globally
 - commit \`constellation.json\` and any other files \`constellation init\` created. Say which branch is checked out
-- run \`constellation index\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, use \`constellation index --wait\` and say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves
+- run \`constellation index --wait\`, every time. Say that it runs \`git pull\` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves
 
 "Project and index" below says what else to expect from \`constellation index\`.`,
 			"The MCP server won't start": `**Symptom:** "Failed to reconnect to plugin:constellation:constellation" or tool calls fail entirely.

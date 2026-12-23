@@ -55,6 +55,8 @@ Never print the key or paste it into a chat, a file or a commit.
 
 ## Project configuration
 
+The server reads `constellation.json` once. After any change to it, restart the MCP server.
+
 **`CWD_NOT_INDEXED`:** `cwd` points to a repository without a `constellation.json`, often the root of a workspace that holds several projects. Call the `code_intel` tool again with `cwd` set to one of the folders in `error.context.candidates`. If there are none, ask the user to run `constellation init` in their own terminal, in the project root.
 
 **`NOT_CONFIGURED`:** `cwd` doesn't exist, isn't in a git repository, or its `constellation.json` can't be read. `error.message` says which. Pass the absolute path of the project as `cwd`, or ask the user to run `constellation init` in their own terminal to recreate the file.
@@ -63,24 +65,27 @@ Never print the key or paste it into a chat, a file or a commit.
 
 **Before you run `constellation index`:** ask the user every time, and wait for the answer. Say that it runs `git pull` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 
-- It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`.
-- A first index or a full rebuild can take several minutes. Without `--wait`, both return while the server is still working. Any other run waits by itself.
+- It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`. It also stops if `git pull` fails, for example because the branch has no upstream. Ask the user before you push the branch or set an upstream.
+- Always use `--wait`. Without it, the command can return while the server is still working.
+- It can take several minutes, so run it in the background or with a long time limit. Stopping it cancels the index, even after the upload.
+- If it says that this commit is already being indexed, or that the index is still processing, don't run it again: check later with the `constellation-status` skill.
+- After a repeat run, compare `asOfCommit` in the response of any query with the current commit to see whether the new index is there. The status check also passes with the old one. If the command says "No changes detected", the index is current, even when `asOfCommit` is older.
 - If it stops at "Would you like to update now?", run it again.
 
 **`PROJECT_NOT_INDEXED`:** Constellation has no such project for this key.
 
-1. Check that `projectId` in `constellation.json` matches a project in the Constellation web app, in the organization that owns the key.
+1. Check that `projectId` in `constellation.json` matches a project in the Constellation web app, in the organization that owns the key. If you change it, restart the MCP server: see "Project configuration".
 2. If the project has never been indexed, ask the user, then run `constellation index --wait` in the project root. If it reports that the project isn't registered or is inactive, fix that in the web app first.
 
 **Empty results without an error:** when `resultContext.reason` is `branch_not_indexed`, the branch in `constellation.json` has no index yet. Ask the user, then run `constellation index --wait` on that branch.
 
-**Out-of-date results:** compare `asOfCommit` in the response with the current commit. If they differ, ask the user, then run `constellation index`. If results still look wrong, ask again, then rebuild with `constellation index --full --wait`.
+**Out-of-date results:** compare `asOfCommit` in the response with the current commit. If they differ, ask the user, then run `constellation index --wait`. If results still look wrong, ask again, then rebuild with `constellation index --full --wait`.
 
 ## Connection
 
 1. Check the network connection, and any proxy or firewall.
 2. Check the service status at https://status.constellationdev.io/.
-3. If the project sets `apiUrl` in `constellation.json`, or `CONSTELLATION_API_URL` is set, check that the address is right.
+3. If the project sets `apiUrl` in `constellation.json`, or `CONSTELLATION_API_URL` is set, check that the address is right. If you change it, restart the MCP server: see "Project configuration".
 
 ## Nothing found
 
@@ -89,7 +94,7 @@ Never print the key or paste it into a chat, a file or a commit.
 1. Search with a shorter or partial name.
 2. Check the spelling, and use a path relative to the project root.
 3. Check that the file's extension is listed under `languages` in `constellation.json`.
-4. If the code is new, ask the user before you commit it and run `constellation index`. Only committed code is indexed. See "Project and index".
+4. If the code is new, ask the user before you commit it and run `constellation index --wait`. Only committed code is indexed. See "Project and index".
 
 ## All error codes
 

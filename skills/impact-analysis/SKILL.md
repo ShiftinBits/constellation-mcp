@@ -90,7 +90,7 @@ While `summary.pageInfo.hasMore` is true, run it again with `offset` raised by 1
 
 Then search the whole codebase for the symbol's name, including its own file. Check every file in the `directUsages` of all pages, every file in the `directDependents` of the analysis and everything else the search finds.
 
-When you move a whole file, there is no single symbol to trace. List the file's dependents as in "Go wider". Then search the whole codebase for the file's path, and for its name without the extension, because imports can be relative.
+When you move a whole file, there is no single symbol to trace. List the file's dependents as in "Go wider". Then search the whole codebase for the file's path, and for its name without the extension, because imports can be relative. For an `index` file, search for the folder's name too.
 
 ## Read the result
 

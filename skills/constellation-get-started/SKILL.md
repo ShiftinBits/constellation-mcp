@@ -14,10 +14,11 @@ Don't run `constellation auth` or `constellation init` yourself. Both can ask qu
 3. Ask the user to run `constellation init` in their own terminal, in the project root. It asks for the project ID, which is in the Constellation web app. Check that `constellation.json` exists before you go on.
 4. Ask before committing `constellation.json` and any other files `constellation init` created, and say which branch is checked out. Uncommitted files stop the next step.
 5. Ask before running `constellation index --wait`. Say that it runs `git pull` on the current branch, and that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
-   - It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`.
-   - A first index can take several minutes. Without `--wait`, the command returns while the server is still working.
+   - It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`. It also stops if `git pull` fails, for example because the branch has no upstream. Ask the user before you push the branch or set an upstream.
+   - It can take several minutes, so run it in the background or with a long time limit. Stopping it cancels the index, even after the upload.
+   - If it says that this commit is already being indexed, or that the index is still processing, don't run it again: check later with the `constellation-status` skill.
    - If it stops at "Would you like to update now?", run it again.
-   - Ask again before every later run. Those need no `--wait`, unless you rebuild everything with `constellation index --full --wait`.
+   - Ask again before every later run, and always use `--wait`. Without it, the command can return while the server is still working.
 6. Restart the MCP server so it picks up the new key.
 7. Check the setup with the `constellation-status` skill.
 
