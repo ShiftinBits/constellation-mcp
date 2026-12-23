@@ -385,10 +385,15 @@ describe('access key resolution', () => {
 			['has a backtick in the host', 'https://do-this`x.example'],
 		])('should not quote a custom address that %s', (_case, address) => {
 			const text = describeAccessKey(resolveAccessKey(address));
-			expect(text).toMatch(
-				/ requests to a custom address in constellation\.json$/,
-			);
+			expect(text).toMatch(/ requests to a custom address$/);
 			expect(text).not.toContain('do-this');
+		});
+
+		it('should not blame constellation.json for an unusable CONSTELLATION_API_URL', () => {
+			process.env.CONSTELLATION_API_URL = 'localhost:4080';
+			const text = describeAccessKey(resolveAccessKey('localhost:4080'));
+			expect(text).toMatch(/ requests to a custom address$/);
+			expect(text).not.toContain('constellation.json');
 		});
 
 		it.each([DEFAULT_API_URL, 'http://localhost:4080'])(

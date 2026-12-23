@@ -134,7 +134,7 @@ function getGuideRecipesSection(): string {
 // → resultContext.reason tells you WHY it's empty: "no_matches" vs "branch_not_indexed"
 
 // Error — structured with recovery guidance (key fields shown; full response includes type, recoverable, context)
-{ success: false, error: { code: "AUTH_ERROR", message: "...", guidance: ["Run: constellation auth"] } }
+{ success: false, error: { code: "AUTH_ERROR", message: "...", guidance: ["Access key check: ...", "..."] } }
 \`\`\`
 
 ### Top 3 Method Response Shapes

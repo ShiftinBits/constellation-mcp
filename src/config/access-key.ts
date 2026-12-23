@@ -79,7 +79,7 @@ function printableAddress(address: string): string {
 	const origin = originOf(address);
 	return origin && PRINTABLE_ORIGIN_PATTERN.test(origin)
 		? origin
-		: 'a custom address in constellation.json';
+		: 'a custom address';
 }
 
 /**
