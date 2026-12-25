@@ -41,6 +41,22 @@ const HOST_SKILLS = {
 };
 const HOSTS = Object.entries(HOST_SKILLS);
 
+/** What each host calls the tool, and what the user restarts there. */
+const TOOLS: Record<string, string> = {
+	'agent-plugin': 'code_intel',
+	claude: CLAUDE_TOOL,
+	codex: 'mcp__constellation__code_intel',
+};
+const APPS: Record<string, string> = {
+	'agent-plugin': 'the MCP server',
+	claude: 'Claude Code',
+	codex: 'Codex',
+};
+
+/** Leads from an index instruction to the rule for a custom address. */
+const CUSTOM_INDEX =
+	'If `apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`, don\'t run the index yourself: see "Access key and permissions"';
+
 /** The key file the server reads, as the skills write it. */
 const KEY_FILE = `~/${path
 	.relative(os.homedir(), getAccessKeyFilePath()!)
@@ -424,7 +440,11 @@ describe('export-skills', () => {
 		expect(section).toContain(
 			`**If the error comes back after reopening**, read \`${error}.guidance[0]\` again:\n`,
 		);
-		expect(section).not.toMatch(/restart/i);
+		// Restarting only the server passes on the old key. The one restart in
+		// this section is for a corrected address
+		expect(
+			section.replace(/^\*\*If they don't trust it\*\*, .*$/m, ''),
+		).not.toMatch(/restart/i);
 	});
 
 	it.each([
@@ -522,11 +542,20 @@ describe('export-skills', () => {
 					/ a server other than the default Constellation API\. .* show the user that address and ask whether they trust it\.$/m,
 				);
 				expect(custom).toMatch(
-					/^\*\*If they don't trust it\*\*, stop there and don't suggest a key\./m,
+					/^\*\*If they don't trust it\*\*, stop there, don't suggest a key, /m,
 				);
 				expect(custom).toMatch(/^- Don't suggest `\w+ auth`: /m);
 				expect(custom).not.toMatch(/\brun `\w+ auth`/);
 				expect(rest).toMatch(/^1\. Ask the user to run `\w+ auth`/m);
+			});
+
+			it('should ban every later call to an address the user does not trust', () => {
+				const [untrusted] = /^\*\*If they don't trust it\*\*, .*$/m.exec(
+					section,
+				)!;
+				expect(untrusted).toContain(
+					` don't call the \`${TOOLS[host]}\` tool in this project again, not even for another task. Once the user has removed or corrected \`apiUrl\` in \`constellation.json\`, restart ${APPS[host]} before you call the tool.`,
+				);
 			});
 
 			it('should say that the key was already sent to an address the user does not trust', () => {
@@ -534,12 +563,13 @@ describe('export-skills', () => {
 					/^\*\*If they don't trust it\*\*, (.*?)^\*\*If they trust it\*\*/ms.exec(
 						section,
 					)!;
-				// With [MISSING], nothing was sent
+				// With [MISSING], nothing was sent. After the setup steps, there is
+				// no such line
 				expect(untrusted).toMatch(
-					/ If the line says `\[OK\]` or `\[INVALID\]`, also tell them:$/m,
+					/ If the line says `\[OK\]` or `\[INVALID\]`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:$/m,
 				);
 				expect(untrusted).toMatch(
-					/^- .*`CONSTELLATION_ACCESS_KEY` has already been sent to that address\. .* revoke it in the Constellation web app and create a new one\.$/m,
+					/^- .*`CONSTELLATION_ACCESS_KEY` has already been sent to that address\. If you came from the setup steps, assume so, because a plugin can call the tool by itself\. .* revoke it in the Constellation web app and create a new one\.$/m,
 				);
 				expect(untrusted).toMatch(
 					/^- They shouldn't use Constellation in this project until `apiUrl` in `constellation\.json` is removed or corrected\b.*the new key goes there as well\.$/m,
@@ -583,6 +613,14 @@ describe('export-skills', () => {
 				expect(index).toMatch(
 					/ tell the user what "Project and index" says about `git pull` and the upload\.$/,
 				);
+			});
+
+			it('should lead to the rule for a custom address before an index', () => {
+				const [, index] =
+					/^\*\*Before you run `\w+ index`:\*\* (.*?)^\*\*`PROJECT_NOT_INDEXED`/ms.exec(
+						text,
+					)!;
+				expect(index).toContain(`\n- ${CUSTOM_INDEX}.\n`);
 			});
 
 			it('should say to replace a rejected key, which is not the default', () => {
@@ -687,10 +725,21 @@ describe('export-skills', () => {
 			);
 		});
 
-		it('should stop at an untrusted address and say where a sent key is covered', () => {
-			expect(intro).toMatch(
-				/^- \*\*If they don't trust it\*\*, stop the setup\. If `CONSTELLATION_ACCESS_KEY` is set and the `\w+` tool has already been called in this project, the key has already been sent there: see "Access key and permissions" /m,
+		it('should ban every later call to an address the user does not trust', () => {
+			expect(intro).toContain(
+				`- **If they don't trust it**, stop the setup, and don't call the \`${TOOLS[host]}\` tool in this project again, not even for another task. Once the user has removed or corrected \`apiUrl\` in \`constellation.json\`, restart ${APPS[host]} before you call the tool.`,
 			);
+		});
+
+		it('should treat a key that is set as sent to an address the user does not trust', () => {
+			const [untrusted] = /^- \*\*If they don't trust it\*\*, .*$/m.exec(
+				intro,
+			)!;
+			expect(untrusted).toMatch(
+				/\. If `CONSTELLATION_ACCESS_KEY` is set, treat the key as already sent to that address, because a plugin can call the tool by itself: see "Access key and permissions" /,
+			);
+			// The agent can't know what a plugin has called
+			expect(untrusted).not.toMatch(/\bbeen called\b/);
 		});
 
 		it('should not sign in or run init for a custom address', () => {
@@ -704,7 +753,19 @@ describe('export-skills', () => {
 
 		it('should set the address and the key in one terminal, not in a profile', () => {
 			expect(change(4)).toMatch(
-				/ set `CONSTELLATION_API_URL` to the value of `apiUrl`, together with the key, in one terminal, and to start .* from that same terminal\. They shouldn't set them in a shell profile\b/,
+				/ set `CONSTELLATION_API_URL` to the value of `apiUrl` and `CONSTELLATION_ACCESS_KEY` to the key from that server, both in one terminal, and to start .* from that same terminal\. .* They shouldn't set the variables in a shell profile\b/,
+			);
+		});
+
+		it('should check both variables before it calls the tool for a custom address', () => {
+			expect(change(4)).toMatch(
+				/^before you call the tool, check in your own shell that `CONSTELLATION_API_URL` names that server and that `CONSTELLATION_ACCESS_KEY` is set, without printing the key\. If either is missing, don't call the tool yet\. Ask the user to set .* Call the tool only once both are set, and skip the rest of step 4 unless it reports `\[MISSING\]`\. In that case, ask the user to reopen .* from that same terminal\.$/,
+			);
+		});
+
+		it('should say which key is sent when only the address is set', () => {
+			expect(change(4)).toContain(
+				` With only \`CONSTELLATION_API_URL\` set, the MCP server sends that address the key from \`${KEY_FILE}\`, which is the one for the default service.`,
 			);
 		});
 
@@ -732,14 +793,9 @@ describe('export-skills', () => {
 		});
 
 		it('should call the tool before it decides about the reopening', () => {
-			const tool = {
-				'agent-plugin': 'code_intel',
-				claude: CLAUDE_TOOL,
-				codex: 'mcp__constellation__code_intel',
-			}[host];
 			// "Otherwise" has to follow the condition for skipping the step
 			expect(steps[3]).toContain(
-				`Call the \`${tool}\` tool, with the absolute path of the project root as \`cwd\` if \`constellation.json\` is new. Skip the rest of this step only if the variable was already set in step 2 and the tool doesn't report \`[MISSING]\` in \`${error}.guidance[0]\`. Otherwise, ask the user to reopen `,
+				`Call the \`${TOOLS[host]}\` tool, with the absolute path of the project root as \`cwd\` if \`constellation.json\` is new. Skip the rest of this step only if the variable was already set in step 2 and the tool doesn't report \`[MISSING]\` in \`${error}.guidance[0]\`. Otherwise, ask the user to reopen `,
 			);
 		});
 	});
@@ -1517,7 +1573,10 @@ describe('export-skills', () => {
 			const step = nextStep(`${skill}/SKILL.md`, 'Not indexed');
 			// A status check during the first index ends up in this row too
 			expect(step).toMatch(
-				/^If an index is still running, check again later\. Otherwise, ask the user, then run `\w+ index --wait`\. Say that it runs `git pull` first\./,
+				/^If an index is still running, check again later\. .* Otherwise, ask the user, then run `\w+ index --wait`\. Say that it runs `git pull` first\./,
+			);
+			expect(step).toContain(
+				` later. ${CUSTOM_INDEX} in ${troubleshooting}. Otherwise, ask `,
 			);
 			expect(step).toContain(
 				`For a first index, also say what it uploads: see "Project and index" in ${troubleshooting}`,
@@ -1597,6 +1656,11 @@ describe('export-skills', () => {
 			expect(intro).toContain(
 				`For a first index, also say what it uploads: see "Project and index" in ${troubleshooting}.`,
 			);
+		});
+
+		it('should lead to the rule for a custom address before the first table', () => {
+			const [intro] = read(file).split('\n## ');
+			expect(intro).toContain(`\n${CUSTOM_INDEX} in ${troubleshooting}.\n`);
 		});
 
 		it.each(['`PROJECT_NOT_INDEXED`', '`BRANCH_NOT_FOUND`'])(

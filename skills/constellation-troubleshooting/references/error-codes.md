@@ -4,6 +4,8 @@ Every code the `code_intel` tool can return in `error.code`.
 
 Ask the user every time before you run `constellation index --wait`, and say that it runs `git pull` on the current branch. For a first index, also say what it uploads: see "Project and index" in the `constellation-troubleshooting` skill. It indexes committed code only.
 
+If `apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`, don't run the index yourself: see "Access key and permissions" in the `constellation-troubleshooting` skill.
+
 ## Access
 
 | Code           | Cause                                                                                  | Fix                                                                                                                                                                                                                                                                                                                                                                                                   |

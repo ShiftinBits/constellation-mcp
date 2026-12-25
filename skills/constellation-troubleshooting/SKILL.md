@@ -51,9 +51,9 @@ If Constellation has never been set up here, use the `constellation-get-started`
 
 If the line also says `Custom address`, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it.
 
-**If they don't trust it**, stop there and don't suggest a key. If the line says `[OK]` or `[INVALID]`, also tell them:
+**If they don't trust it**, stop there, don't suggest a key, and don't call the `code_intel` tool in this project again, not even for another task. Once the user has removed or corrected `apiUrl` in `constellation.json`, restart the MCP server before you call the tool. If the line says `[OK]` or `[INVALID]`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:
 
-- The value of `CONSTELLATION_ACCESS_KEY` has already been sent to that address. If it is a Constellation key, they should revoke it in the Constellation web app and create a new one.
+- The value of `CONSTELLATION_ACCESS_KEY` has already been sent to that address. If you came from the setup steps, assume so, because a plugin can call the tool by itself. If it is a Constellation key, they should revoke it in the Constellation web app and create a new one.
 - They shouldn't use Constellation in this project until `apiUrl` in `constellation.json` is removed or corrected: see "Project configuration". Otherwise, the new key goes there as well.
 
 **If they trust it**, the advice below applies. It also applies if `CONSTELLATION_API_URL` is set to another server in your own shell. The line doesn't say `Custom address` then, and you don't need to ask, because the user chose that address.
@@ -99,6 +99,7 @@ The server reads `constellation.json` once. After any change to it, restart the 
 
 **Before you run `constellation index`:** ask the user every time, and wait for the answer. Say that it runs `git pull` on the current branch. For a first index, also say that it uploads the structure of the code, such as file paths, the names used in it, how they connect and type annotations as written, but not the source files themselves.
 
+- If `apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`, don't run the index yourself: see "Access key and permissions".
 - It indexes committed code only. It stops if there are uncommitted changes, or if the current branch isn't the one named in `constellation.json`. It also stops if `git pull` fails, for example because the branch has no upstream. Ask the user before you push the branch or set an upstream.
 - Always use `--wait`. Without it, the command can return while the server is still working.
 - It can take several minutes, so run it in the background or with a long time limit. Stopping it cancels the index, even after the upload.
