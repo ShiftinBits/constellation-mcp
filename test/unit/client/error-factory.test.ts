@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from '@jest/globals';
 import vm from 'vm';
 import {
 	AuthenticationError,
@@ -14,7 +21,20 @@ import {
 	ApiCallLimitError,
 	MemoryExceededError,
 } from '../../../src/code-mode/sandbox.js';
+import {
+	configCache,
+	ConfigCacheError,
+	type ConfigContext,
+} from '../../../src/config/config-cache.js';
+import { ConstellationConfig } from '../../../src/config/config.js';
+import { DEFAULT_API_URL } from '../../../src/constants/urls.js';
 import { ErrorCode } from '../../../src/types/mcp-errors.js';
+import {
+	createTempHome,
+	DUMMY_ENV_KEY,
+	DUMMY_FILE_KEY,
+	type TempHome,
+} from '../../helpers/access-key.js';
 
 // Mock config cache - include apiKey to simulate authenticated state
 jest.mock('../../../src/config/config-cache.js', () => ({
@@ -42,6 +62,23 @@ jest.mock('../../../src/config/config-cache.js', () => ({
 	},
 }));
 
+/** Context of a queried project other than the mocked default one. */
+const projectContext = (
+	overrides: { apiKey?: string; apiUrl?: string } = {},
+): ConfigContext => ({
+	config: new ConstellationConfig(
+		overrides.apiUrl ?? DEFAULT_API_URL,
+		'main',
+		{ typescript: { fileExtensions: ['.ts'] } },
+		'other-project',
+	),
+	projectId: 'other-project',
+	branchName: 'main',
+	apiKey: overrides.apiKey ?? '',
+	configLoaded: true,
+	gitRoot: '/other/project',
+});
+
 describe('createStructuredError', () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -68,8 +105,9 @@ describe('createStructuredError', () => {
 			const error = new AuthenticationError('Invalid API key');
 			const result = createStructuredError(error, 'search_symbols');
 
-			expect(result.error.guidance).toContain('Run: constellation auth');
-			expect(result.error.guidance.length).toBeGreaterThan(0);
+			expect(result.error.guidance).toContain(
+				'Check that your access key has not expired',
+			);
 		});
 
 		it('should include context', () => {
@@ -96,6 +134,273 @@ describe('createStructuredError', () => {
 			expect(result.formattedMessage).toBeDefined();
 			expect(result.formattedMessage.length).toBeGreaterThan(0);
 		});
+	});
+
+	describe('access key diagnostics', () => {
+		const originalEnv = process.env;
+		let home: TempHome;
+
+		beforeEach(() => {
+			process.env = {
+				...originalEnv,
+				CONSTELLATION_API_URL: 'https://api.test.com',
+			};
+			delete process.env.CONSTELLATION_ACCESS_KEY;
+			home = createTempHome();
+		});
+
+		afterEach(() => {
+			home.remove();
+			process.env = originalEnv;
+		});
+
+		const errors = [
+			['AUTH_ERROR', new AuthenticationError('rejected')],
+			['NOT_CONFIGURED', new ConfigurationError('no config')],
+			[
+				'NOT_CONFIGURED',
+				new ConfigCacheError('not a repo', 'NOT_GIT_REPO', ['git init']),
+			],
+		] as const;
+
+		it.each(errors)(
+			'should name the key file and only its last four characters on %s',
+			(code, error) => {
+				home.writeKeyFile();
+
+				const result = createStructuredError(error);
+
+				const text = JSON.stringify(result);
+				expect(result.error.code).toBe(code);
+				expect(text).toContain('Access key file');
+				expect(text).toContain(`ends in ${DUMMY_FILE_KEY.slice(-4)}`);
+				expect(text).not.toContain(DUMMY_FILE_KEY.slice(-5));
+			},
+		);
+
+		it.each(errors)(
+			'should name the environment variable when it holds the key on %s',
+			(_code, error) => {
+				process.env.CONSTELLATION_ACCESS_KEY = DUMMY_ENV_KEY;
+				home.writeKeyFile();
+
+				const text = JSON.stringify(createStructuredError(error));
+
+				expect(text).toContain(
+					`CONSTELLATION_ACCESS_KEY ends in ${DUMMY_ENV_KEY.slice(-4)}`,
+				);
+				expect(text).not.toContain(DUMMY_ENV_KEY.slice(-5));
+				expect(text).not.toContain('Access key file');
+			},
+		);
+
+		it.each(errors)(
+			'should say why the file was refused and what to run on %s',
+			(_code, error) => {
+				home.writeKeyFile('{ "accessKey": "do-not-echo" ');
+
+				const text = JSON.stringify(createStructuredError(error));
+
+				expect(text).toContain('it is not valid JSON');
+				expect(text).toContain('Run: constellation auth');
+				expect(text).not.toContain('do-not-echo');
+			},
+		);
+
+		it.each(errors)(
+			'should not quote a file that holds only the bare key on %s',
+			(_code, error) => {
+				// JSON.parse errors quote the start of a file like this one
+				home.writeKeyFile(DUMMY_FILE_KEY);
+
+				const text = JSON.stringify(createStructuredError(error));
+
+				expect(text).toContain(
+					'credentials.json was not used: it is not valid JSON. Run: constellation auth',
+				);
+				expect(text).not.toContain(DUMMY_FILE_KEY.slice(0, 8));
+			},
+		);
+
+		describe('AUTH_ERROR remedy', () => {
+			// A restart from the same terminal would pass on the old key again
+			const REOPEN =
+				'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app. On Linux, log out and in again if the new terminal does not have the key';
+
+			const authError = (apiUrl?: string) => {
+				const { error, formattedMessage } = createStructuredError(
+					new AuthenticationError('rejected'),
+					'execute',
+					projectContext({ apiUrl }),
+				);
+				const [check, remedy] = error.guidance;
+				return { check, remedy, formattedMessage };
+			};
+
+			const inVariable = (value: string) => () => {
+				process.env.CONSTELLATION_ACCESS_KEY = value;
+				home.writeKeyFile();
+			};
+
+			it.each([
+				['was rejected', DUMMY_ENV_KEY],
+				['is malformed', 'not-a-key'],
+			])(
+				'should say to replace the variable and reopen the app when its key %s',
+				(_case, value) => {
+					inVariable(value)();
+
+					const { remedy, formattedMessage } = authError();
+
+					expect(remedy).toContain('takes priority over the key file');
+					expect(remedy).toContain(
+						'Run: constellation auth, which updates the variable in your own environment, and choose to replace the existing key.',
+					);
+					expect(remedy).toContain(REOPEN);
+					expect(formattedMessage).toContain(remedy);
+				},
+			);
+
+			it('should say where else the key can be set when the same one comes back', () => {
+				inVariable(DUMMY_ENV_KEY)();
+
+				expect(authError().remedy).toMatch(
+					/If the same last four characters or \[INVALID\] come back, the key is set somewhere else: remove or update it in the env entry of this server in the MCP configuration, in the app's settings or in another shell file$/,
+				);
+			});
+
+			it('should say to replace the key, without reopening, when it came from the file', () => {
+				home.writeKeyFile();
+
+				const { remedy, formattedMessage } = authError();
+
+				expect(remedy).toBe(
+					'Run: constellation auth, and choose to replace the existing key',
+				);
+				expect(formattedMessage).toContain(remedy);
+				expect(formattedMessage).not.toMatch(/restart|reopen/);
+			});
+
+			it.each<[string, () => void]>([
+				['there is no key', () => {}],
+				['the file was refused', () => home.writeKeyFile('{')],
+				[
+					'the variable is a placeholder',
+					() => {
+						process.env.CONSTELLATION_ACCESS_KEY = 'CONSTELLATION_ACCESS_KEY';
+					},
+				],
+			])(
+				'should say to try again before reopening the app when %s',
+				(_case, arrange) => {
+					arrange();
+
+					const { remedy, formattedMessage } = authError();
+
+					expect(remedy).toBe(
+						`Run: constellation auth, then try again. If the error comes back, ${REOPEN}`,
+					);
+					expect(formattedMessage).toContain(remedy);
+				},
+			);
+
+			describe.each<[string, () => void]>([
+				['there is no key', () => home.writeKeyFile()],
+				['the key in the variable was rejected', inVariable(DUMMY_ENV_KEY)],
+				['the key in the variable is malformed', inVariable('not-a-key')],
+			])('for a custom address when %s', (_case, arrange) => {
+				beforeEach(arrange);
+
+				it('should name the address and the condition before advising a key', () => {
+					const { check, remedy, formattedMessage } = authError(
+						'https://self-hosted.example',
+					);
+
+					expect(check).toContain('https://self-hosted.example');
+					expect(remedy).toBe(
+						`This project sends requests to https://self-hosted.example, which is not the default Constellation API. Only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, in the environment the app starts from. Then ${REOPEN}`,
+					);
+					expect(formattedMessage).toContain(check);
+					expect(formattedMessage).toContain(remedy);
+				});
+
+				it('should not advise a command that signs in to the default service', () => {
+					const text = JSON.stringify(
+						createStructuredError(
+							new AuthenticationError('rejected'),
+							'execute',
+							projectContext({ apiUrl: 'https://self-hosted.example' }),
+						),
+					);
+
+					expect(text).not.toContain('constellation auth');
+				});
+
+				it('should show only the origin of the address', () => {
+					const text = JSON.stringify(
+						authError('https://me:hunter2@self-hosted.example/some/path?q=1'),
+					);
+
+					expect(text).toContain('requests to https://self-hosted.example');
+					expect(text).not.toMatch(/me:|hunter2|some\/path|q=1/);
+				});
+
+				it.each([DEFAULT_API_URL, 'https://api.test.com'])(
+					'should not warn about %s, which the project did not choose',
+					(address) => {
+						expect(JSON.stringify(authError(address))).not.toMatch(
+							/custom address|if you trust/i,
+						);
+					},
+				);
+			});
+		});
+	});
+
+	describe('API suggestions', () => {
+		const errors: Array<[string, Error]> = [
+			['NotFoundError', new NotFoundError('Project not found')],
+			['TimeoutError', new TimeoutError('Operation timed out')],
+			['symbol not found', new Error('Symbol not found: UserService')],
+			['file not found', new Error('File not found: /src/index.ts')],
+		];
+
+		const getDefaultConfig = jest.mocked(configCache.getDefaultConfig);
+		const defaultWithKey = getDefaultConfig.getMockImplementation()!;
+
+		afterEach(() => {
+			getDefaultConfig.mockReset().mockImplementation(defaultWithKey);
+		});
+
+		it.each(errors)(
+			'should include suggested code on %s when only the queried project has a key',
+			(_case, error) => {
+				getDefaultConfig.mockReturnValue(projectContext());
+
+				const result = createStructuredError(
+					error,
+					'execute',
+					projectContext({ apiKey: 'test-api-key' }),
+				);
+
+				expect(result.error.suggestedCode).toBeDefined();
+			},
+		);
+
+		it.each(errors)(
+			'should omit suggested code on %s when only the default project has a key',
+			(_case, error) => {
+				expect(configCache.getDefaultConfig()?.apiKey).toBeTruthy();
+
+				const result = createStructuredError(
+					error,
+					'execute',
+					projectContext(),
+				);
+
+				expect(result.error.suggestedCode).toBeUndefined();
+			},
+		);
 	});
 
 	describe('AuthorizationError', () => {

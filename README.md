@@ -30,6 +30,17 @@ Add the Constellation MCP server to your AI assistant project-level config (or s
 >
 > For information on configuring other AI assistants see the [MCP Server > Installation doc](https://docs.constellationdev.io/mcp/#installation).
 
+### Access key
+
+Run `constellation auth` from the [Constellation CLI](https://docs.constellationdev.io/) to set up your access key. The server looks for it in this order:
+
+1. The `CONSTELLATION_ACCESS_KEY` environment variable, when it is not empty.
+2. The private file `~/.constellation/credentials.json`, which is read when the variable is missing, empty, or an unexpanded placeholder (`${CONSTELLATION_ACCESS_KEY}`, `$CONSTELLATION_ACCESS_KEY` or just the variable's name). A file saved while the server is running is picked up without a restart.
+
+On macOS and Linux the file must belong to you and be readable only by you (`chmod 600`). Symbolic links are refused.
+
+A key from the file is only sent to the default Constellation API, or to the address in the `CONSTELLATION_API_URL` environment variable. If a project's `constellation.json` sets a different `apiUrl`, the server only uses `CONSTELLATION_ACCESS_KEY` from the environment, and sends that key to the address in `apiUrl`. Set it only if you trust that address, and use a key from that server.
+
 For further instructions regarding authentication, project setup, and configuration refer to the [official docs](https://docs.constellationdev.io/).
 
 ## How It Works

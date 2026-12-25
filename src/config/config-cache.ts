@@ -6,6 +6,7 @@
  */
 
 import path from 'path';
+import { resolveAccessKey, type AccessKeySource } from './access-key.js';
 import { ConstellationConfig } from './config.js';
 import { FileUtils } from '../utils/file.utils.js';
 import { DOCS_URLS } from '../constants/urls.js';
@@ -24,8 +25,10 @@ export interface ConfigContext {
 	projectId: string;
 	/** Branch name (from config.branch only) */
 	branchName: string;
-	/** API access key (from env only) */
+	/** API access key (from env or the private key file; empty when missing) */
 	apiKey: string;
+	/** Where `apiKey` came from. The hardened worker is not told. */
+	apiKeySource?: AccessKeySource;
 	/** Whether configuration was loaded from file */
 	configLoaded: boolean;
 	/** Git root path where config was found */
@@ -55,7 +58,8 @@ const CONFIG_FILENAME = 'constellation.json';
  */
 class ConfigCache {
 	private cache = new Map<string, CachedConfig>();
-	private defaultConfig: ConfigContext | null = null;
+	/** Cache key of the default project, set from the startup directory */
+	private defaultGitRoot: string | null = null;
 
 	/**
 	 * Get configuration for a specific path.
@@ -149,7 +153,7 @@ class ConfigCache {
 
 		try {
 			const configContext = await this.getConfigForPath(workingDir);
-			this.defaultConfig = configContext;
+			this.defaultGitRoot = configContext.gitRoot;
 
 			if (configContext.configLoaded) {
 				console.error(
@@ -168,24 +172,26 @@ class ConfigCache {
 			if (error instanceof Error) {
 				console.error(`[ConfigCache] Reason: ${error.message}`);
 			}
-			this.defaultConfig = null;
+			this.defaultGitRoot = null;
 		}
 	}
 
 	/**
-	 * Get the default configuration context.
+	 * Get the default configuration context, with the access key resolved now
+	 * rather than at startup.
 	 *
 	 * @returns Default configuration context, or null if not available
 	 */
 	getDefaultConfig(): ConfigContext | null {
-		return this.defaultConfig;
+		const cached = this.defaultGitRoot && this.cache.get(this.defaultGitRoot);
+		return cached ? this.createConfigContext(cached) : null;
 	}
 
 	/**
 	 * Check if a default configuration is available.
 	 */
 	hasDefaultConfig(): boolean {
-		return this.defaultConfig !== null;
+		return this.defaultGitRoot !== null;
 	}
 
 	/**
@@ -195,7 +201,7 @@ class ConfigCache {
 	 */
 	clearCache(): void {
 		this.cache.clear();
-		this.defaultConfig = null;
+		this.defaultGitRoot = null;
 		console.error('[ConfigCache] Cache cleared');
 	}
 
@@ -329,22 +335,18 @@ class ConfigCache {
 	}
 
 	/**
-	 * Create ConfigContext from cached entry.
+	 * Create ConfigContext from cached entry. The access key is resolved here,
+	 * outside the cache, so one saved after startup needs no restart.
 	 */
 	private createConfigContext(cached: CachedConfig): ConfigContext {
-		const apiKey = process.env.CONSTELLATION_ACCESS_KEY || '';
-
-		if (!apiKey && !cached.initializationError) {
-			console.warn(
-				'[ConfigCache] Warning: CONSTELLATION_ACCESS_KEY not set in environment',
-			);
-		}
+		const accessKey = resolveAccessKey(cached.config.apiUrl);
 
 		return {
 			config: cached.config,
 			projectId: cached.config.projectId,
 			branchName: cached.config.branch,
-			apiKey,
+			apiKey: accessKey.key,
+			apiKeySource: accessKey.source,
 			configLoaded: cached.configLoaded,
 			gitRoot: cached.gitRoot,
 			initializationError: cached.initializationError,
@@ -357,7 +359,7 @@ class ConfigCache {
 	getStats(): { cachedProjects: number; hasDefault: boolean } {
 		return {
 			cachedProjects: this.cache.size,
-			hasDefault: this.defaultConfig !== null,
+			hasDefault: this.hasDefaultConfig(),
 		};
 	}
 }

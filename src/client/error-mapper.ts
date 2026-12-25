@@ -66,21 +66,13 @@ export function mapErrorToMessage(
 }
 
 /**
- * Format authentication error with helpful guidance
+ * Format authentication error. What to do depends on where the key came from
+ * and on the address it is sent to, so the caller adds that.
  */
 function formatAuthenticationError(): string {
-	const context = getProjectContext();
-
 	return `Authentication Failed
 
-The Constellation API rejected your access key.
-
-**How to fix this:**
-
-Set up authentication using the CLI:
-\`constellation auth\`
-
-This will configure your API key properly.
+The Constellation API rejected your access key, or no usable key was found.
 
 For more information, visit: ${DOCS_URLS.root}
 `;

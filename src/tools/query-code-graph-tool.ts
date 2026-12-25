@@ -25,6 +25,11 @@ import {
 } from '../code-mode/hook-mode.js';
 import { CodeModeResponse, CodeModeRuntime } from '../code-mode/runtime.js';
 import {
+	acceptsFileKey,
+	describeAccessKey,
+	resolveAccessKey,
+} from '../config/access-key.js';
+import {
 	configCache,
 	ConfigCacheError,
 	type ConfigContext,
@@ -248,7 +253,10 @@ async function runHookMode({
 		if (configContext.initializationError) {
 			return quiet('configuration error');
 		}
-		if (!configContext.apiKey) return quiet('no access key configured');
+		if (!configContext.apiKey) {
+			const accessKey = resolveAccessKey(configContext.config.apiUrl);
+			return quiet(`no access key configured. ${describeAccessKey(accessKey)}`);
+		}
 		if (code.length > MAX_CODE_SIZE) {
 			return quiet(`code is ${code.length} bytes (max ${MAX_CODE_SIZE})`);
 		}
@@ -650,14 +658,24 @@ export function registerQueryCodeGraphTool(server: McpServer): void {
 							durationMs: response.executionTime ?? 0,
 							timeoutBreakdown: response.timeoutBreakdown,
 						});
-						if (payload !== null) {
+						const endpointUrl = resolveUsageEndpointUrl(
+							configContext.config.apiUrl,
+						);
+						// USAGE_ENDPOINT_URL can name another host, and a key from
+						// the file must not go there
+						const mayCarryKey =
+							configContext.apiKeySource === 'env' ||
+							acceptsFileKey(endpointUrl);
+						if (payload !== null && mayCarryKey) {
 							postUsageEvent({
-								endpointUrl: resolveUsageEndpointUrl(
-									configContext.config.apiUrl,
-								),
+								endpointUrl,
 								accessKey: configContext.apiKey,
 								payload,
 							});
+						} else if (payload !== null && process.env.DEBUG) {
+							console.error(
+								'[code_intel] access key came from the key file, which is not used for USAGE_ENDPOINT_URL; skipping usage POST',
+							);
 						}
 					} catch (err) {
 						if (process.env.DEBUG) {

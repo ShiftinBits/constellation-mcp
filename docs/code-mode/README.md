@@ -556,7 +556,7 @@ npm install
 npm run build
 ```
 
-3. Set environment variables:
+3. Run `constellation auth`, or set the access key in the environment:
 
 ```bash
 # Unix/Linux/macOS
