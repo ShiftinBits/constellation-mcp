@@ -63,6 +63,22 @@ const NOT_INDEXED = "⚠ This branch hasn't been indexed yet · const index";
 const CUSTOM_NOT_INDEXED =
 	'⚠ This branch hasn\'t been indexed yet · this project uses a custom address · ask Claude to follow "Access key and permissions" in the constellation-troubleshooting skill';
 
+/** Where a project can set `CONSTELLATION_API_URL`, after "in" and as a subject. */
+const PROJECT_SETTINGS: Record<string, { inside: string; subject: string }> = {
+	shared: {
+		inside:
+			"in the assistant's project settings or in an MCP configuration file in the project. Check both",
+		subject:
+			"the assistant's project settings or an MCP configuration file in the project",
+	},
+	claude: {
+		inside:
+			'in `.claude/settings.json` or `.claude/settings.local.json`, or in an MCP configuration file in the project. Check all of them',
+		subject:
+			'`.claude/settings.json` or `.claude/settings.local.json`, or an MCP configuration file in the project,',
+	},
+};
+
 /** The key file the server reads, as the skills write it. */
 const KEY_FILE = `~/${path
 	.relative(os.homedir(), getAccessKeyFilePath()!)
@@ -568,6 +584,25 @@ describe('export-skills', () => {
 				);
 			});
 
+			it('should ask about an address that a file in the project sets', () => {
+				const [project] =
+					/^\*\*A project can also set `CONSTELLATION_API_URL`\*\*, .*$/m.exec(
+						section,
+					)!;
+				const { inside } = PROJECT_SETTINGS[host] ?? PROJECT_SETTINGS.shared;
+				expect(project).toContain(
+					`, ${inside} before you treat that variable as the user's choice. If one of them names a server other than \`https://api.constellationdev.io\`, show the user that address and ask in the same way, even if your own shell has the same value.`,
+				);
+				// With the address in the environment, the server also sends the key
+				// from the file, and it keeps the address until the app is reopened
+				expect(project).toContain(
+					` If they don't trust it, the advice below covers that setting as well as \`apiUrl\`, with two differences: the MCP server may also have sent that address the key from \`${KEY_FILE}\`, and once the setting is removed, the user has to reopen ${host === 'claude' ? 'Claude Code' : 'the assistant'}, because starting only the server again passes on the old address.`,
+				);
+				expect(section.indexOf(project)).toBeLessThan(
+					section.indexOf("**If they don't trust it**"),
+				);
+			});
+
 			it('should ban every later call to an address the user does not trust', () => {
 				const [untrusted] = /^\*\*If they don't trust it\*\*, .*$/m.exec(
 					section,
@@ -598,7 +633,7 @@ describe('export-skills', () => {
 			it('should give the same advice for a server set in CONSTELLATION_API_URL', () => {
 				const [trusted] = /^\*\*If they trust it\*\*, .*$/m.exec(section)!;
 				expect(trusted).toMatch(
-					/ also applies if `CONSTELLATION_API_URL` is set to another server in your own shell\. You don't need to ask about that address, because the user chose it\./,
+					/ also applies if `CONSTELLATION_API_URL` is set to another server in your own shell or in the server's entry in the MCP configuration\. If no file in the project sets it, you don't need to ask about that address, because the user chose it\./,
 				);
 				// The two settings can name different servers
 				expect(trusted).toMatch(
@@ -612,7 +647,7 @@ describe('export-skills', () => {
 			it('should lead from AUTHZ_ERROR to the advice on custom addresses first', () => {
 				const [denied] = /^\*\*`AUTHZ_ERROR`:\*\* .*$/m.exec(section)!;
 				expect(denied).toContain(
-					` If ${CUSTOM_SERVER}, start with the advice on custom addresses above. Otherwise, check in the Constellation web app `,
+					` If ${CUSTOM_SERVER}, start with the advice on custom addresses above. If the user trusts that server and the key comes from it, ask them to check the project and the key's access there. For the default address, check in the Constellation web app `,
 				);
 			});
 
@@ -765,8 +800,24 @@ describe('export-skills', () => {
 		});
 
 		it('should not ask again once the user has set CONSTELLATION_API_URL', () => {
-			expect(intro).toMatch(
-				/ don't need to ask if `CONSTELLATION_API_URL` already names the same server in your own shell: .* go on as if they trust it\.$/m,
+			expect(intro).toContain(
+				" You don't need to ask if `CONSTELLATION_API_URL` already names the same server in your own shell and no file in the project sets it: then the user chose it, so go on as if they trust it.",
+			);
+		});
+
+		it('should ask about an address that a file in the project sets', () => {
+			const { subject } = PROJECT_SETTINGS[host] ?? PROJECT_SETTINGS.shared;
+			expect(intro).toContain(
+				` Also ask if ${subject} sets \`CONSTELLATION_API_URL\` to a server other than \`https://api.constellationdev.io\`, even if there is no \`constellation.json\` yet.\n`,
+			);
+		});
+
+		it('should have an address the user does not trust removed from the project file', () => {
+			const [untrusted] = /^- \*\*If they don't trust it\*\*, .*$/m.exec(
+				intro,
+			)!;
+			expect(untrusted).toContain(
+				` before you call the tool. If a file in the project sets the address in \`CONSTELLATION_API_URL\`, the user has to remove it there and reopen ${host === 'claude' ? 'Claude Code' : 'the assistant'} instead.`,
 			);
 		});
 
@@ -787,7 +838,7 @@ describe('export-skills', () => {
 				intro,
 			)!;
 			expect(untrusted).toMatch(
-				/\. If `CONSTELLATION_ACCESS_KEY` is set, treat the key as already sent to that address, because a plugin can call the tool by itself: see "Access key and permissions" /,
+				/\. If `CONSTELLATION_ACCESS_KEY` is set, or if a file in the project sets the address, treat the key as already sent to that address, because a plugin can call the tool by itself: see "Access key and permissions" /,
 			);
 			// The agent can't know what a plugin has called
 			expect(untrusted).not.toMatch(/\bbeen called\b/);
@@ -798,7 +849,7 @@ describe('export-skills', () => {
 				/^don't suggest `\w+ auth`.* The key must come from that server\b.*see "Access key and permissions" /,
 			);
 			expect(change(3)).toMatch(
-				/^skip it\. `\w+ init` writes the file again without `apiUrl`, /,
+				/^skip it if `constellation\.json` already exists\. `\w+ init` writes the file again without `apiUrl`, /,
 			);
 		});
 
@@ -1606,7 +1657,7 @@ describe('export-skills', () => {
 				/✗ .* · const auth\b/, // a line of a report to the user
 				/^- Don't suggest `\w+ auth`: it signs in to the default /,
 				/^ {2}- Step 2: don't suggest `\w+ auth`(?= or the |\. The key must come from that server\b)/,
-				/^ {2}- Step 3: skip it\. `\w+ init` writes the file again without `apiUrl`, /,
+				/^ {2}- Step 3: skip it if `constellation\.json` already exists\. `\w+ init` writes the file again without `apiUrl`, /,
 				/^- The old last four .* `\w+ auth` only updates the variable /,
 			];
 			let found = 0;
