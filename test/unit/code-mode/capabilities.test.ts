@@ -380,7 +380,7 @@ describe('capabilities', () => {
 
 				expect(result.isIndexed).toBe(false);
 				expect(result.limitations).toContain(
-					'Authentication failed - run: constellation auth',
+					'Authentication failed - call `await api.ping()` for the cause and the next steps',
 				);
 			});
 
@@ -393,7 +393,7 @@ describe('capabilities', () => {
 
 				expect(result.isIndexed).toBe(false);
 				expect(result.limitations).toContain(
-					'Authentication failed - run: constellation auth',
+					'Authentication failed - call `await api.ping()` for the cause and the next steps',
 				);
 			});
 
@@ -406,7 +406,7 @@ describe('capabilities', () => {
 
 				expect(result.isIndexed).toBe(false);
 				expect(result.limitations).toContain(
-					'Authentication failed - run: constellation auth',
+					'Authentication failed - call `await api.ping()` for the cause and the next steps',
 				);
 			});
 

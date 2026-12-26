@@ -257,7 +257,7 @@ export class ConstellationClient {
 				// Handle authentication errors (401)
 				if (response.status === 401) {
 					throw new AuthenticationError(
-						'Authentication failed. Check your CONSTELLATION_ACCESS_KEY environment variable.',
+						'Authentication failed. The API rejected your access key.',
 					);
 				}
 

@@ -19,6 +19,8 @@ import {
 	shouldSkipFile,
 } from '../../../src/code-mode/source-enrichment.js';
 import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
 
 // Mock fs to avoid real filesystem access
 jest.mock('fs', () => ({
@@ -273,6 +275,26 @@ describe('Source Snippet Enrichment', () => {
 			expect(cache.size).toBe(2);
 			expect(cache.get('src/a.ts')).toEqual(['line 1', 'line 2', 'line 3']);
 			expect(MockedFsReadFile).toHaveBeenCalledTimes(2);
+		});
+
+		it('should never read the access key file, even through a symlink', async () => {
+			const keyFile = path.join(
+				os.homedir(),
+				'.constellation',
+				'credentials.json',
+			);
+			MockedFsRealpath.mockImplementation(async (p: any) =>
+				String(p).endsWith('link.ts') ? keyFile : String(p),
+			);
+			const refs = [
+				'.constellation/credentials.json',
+				'src/link.ts',
+				'src/a.ts',
+			].map((filePath) => ({ obj: {}, filePath, lineStart: 1, lineEnd: 1 }));
+
+			const cache = await batchReadFiles(refs, os.homedir());
+
+			expect([...cache.keys()]).toEqual(['src/a.ts']);
 		});
 
 		it('should deduplicate file reads', async () => {

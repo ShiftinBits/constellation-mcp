@@ -1,3 +1,6 @@
+/** Constellation API address used when neither the project nor env names one. */
+export const DEFAULT_API_URL = 'https://api.constellationdev.io';
+
 /**
  * Documentation URL constants
  * Centralized to ensure consistency and easy updates

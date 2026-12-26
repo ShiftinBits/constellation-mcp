@@ -10,11 +10,16 @@ import {
 	MemoryExceededError,
 } from '../code-mode/sandbox.js';
 import {
+	describeAccessKey,
+	resolveAccessKey,
+	type AccessKeyResolution,
+} from '../config/access-key.js';
+import {
 	configCache,
 	ConfigCacheError,
 	type ConfigContext,
 } from '../config/config-cache.js';
-import { DOCS_URLS } from '../constants/urls.js';
+import { DEFAULT_API_URL, DOCS_URLS } from '../constants/urls.js';
 import { ErrorCode, type McpErrorResponse } from '../types/mcp-errors.js';
 import {
 	AuthenticationError,
@@ -42,29 +47,45 @@ export class ValidationError extends Error {
 }
 
 /**
- * FIX SB-88: Check if user has configured authentication (has API key set)
- * Used to conditionally include detailed API suggestions in error responses
+ * Single-line diagnostic naming the access key source, or why there is no
+ * usable key, for NOT_CONFIGURED guidance.
  */
-function hasApiKeyConfigured(): boolean {
-	const context = configCache.getDefaultConfig();
-	return Boolean(context?.apiKey);
+function inspectAccessKey(context: ConfigContext | null): string {
+	return describeAccessKey(resolveAccessKey(apiUrlOf(context)));
+}
+
+function apiUrlOf(context: ConfigContext | null): string {
+	return context?.config?.apiUrl ?? DEFAULT_API_URL;
 }
 
 /**
- * Inspect the CONSTELLATION_ACCESS_KEY env var and return a single-line
- * diagnostic string describing whether it is missing, malformed, or
- * present. Surfaced on AUTH_ERROR so the calling LLM can distinguish
- * "no key set" from "key set but rejected by the API".
+ * How to get the app that starts this server to pass on a changed variable. A
+ * restart from the same terminal would pass on the old one again.
  */
-function inspectAccessKeyEnv(): string {
-	const key = process.env.CONSTELLATION_ACCESS_KEY;
-	if (!key) {
-		return '[MISSING] CONSTELLATION_ACCESS_KEY is not set or is empty';
+const REOPEN_APP =
+	'open a new terminal and start the app that runs this server from there, or fully quit and reopen a desktop app. On Linux, log out and in again if the new terminal does not have the key';
+
+/**
+ * What to do about a missing or rejected key. A running server picks up a new
+ * key file by itself, but never sees a changed variable.
+ */
+function accessKeyRemedy({
+	source,
+	customAddress,
+}: AccessKeyResolution): string {
+	// A project can name any host, and the key is sent there. `constellation
+	// auth` does not help: it signs in to the default service and replaces the
+	// key that the user's other projects need
+	if (customAddress) {
+		return `This project sends requests to ${customAddress}, which is not the default Constellation API. Only if you trust that address, set CONSTELLATION_ACCESS_KEY to a key from that server, in the environment the app starts from. Then ${REOPEN_APP}`;
 	}
-	if (!key.startsWith('ak:')) {
-		return "[INVALID] CONSTELLATION_ACCESS_KEY does not start with 'ak:'";
+	if (source === 'env') {
+		return `CONSTELLATION_ACCESS_KEY takes priority over the key file, so this server keeps using that key until it is started again. Run: constellation auth, which updates the variable in your own environment, and choose to replace the existing key. Then ${REOPEN_APP}. If the same last four characters or [INVALID] come back, the key is set somewhere else: remove or update it in the env entry of this server in the MCP configuration, in the app's settings or in another shell file`;
 	}
-	return `[OK] CONSTELLATION_ACCESS_KEY ends in ${key.slice(-4)}`;
+	if (source === 'file') {
+		return 'Run: constellation auth, and choose to replace the existing key';
+	}
+	return `Run: constellation auth, then try again. If the error comes back, ${REOPEN_APP}`;
 }
 
 /**
@@ -88,6 +109,8 @@ export function createStructuredError(
 	// Use provided configContext for accurate error reporting in multi-project scenarios,
 	// fall back to default config if not provided
 	const context = configContext || configCache.getDefaultConfig();
+	// FIX SB-88: detailed API suggestions are only included when authenticated
+	const hasApiKey = Boolean(context?.apiKey);
 	const baseContext = {
 		projectId: context?.projectId || 'unknown',
 		branchName: context?.branchName || 'unknown',
@@ -143,7 +166,10 @@ export function createStructuredError(
 				type: 'ConfigCacheError',
 				message: `[${error.code}] ${error.message}`,
 				recoverable: true,
-				guidance: error.guidance,
+				guidance: [
+					...error.guidance,
+					`Access key check: ${inspectAccessKey(context)}`,
+				],
 				context: baseContext,
 				docs: DOCS_URLS.setup,
 			},
@@ -153,7 +179,9 @@ export function createStructuredError(
 
 	// Authentication Error (401)
 	if (error instanceof AuthenticationError) {
-		const envDiagnostic = inspectAccessKeyEnv();
+		const accessKey = resolveAccessKey(apiUrlOf(context));
+		const keyDiagnostic = describeAccessKey(accessKey);
+		const remedy = accessKeyRemedy(accessKey);
 		return {
 			success: false,
 			error: {
@@ -162,8 +190,8 @@ export function createStructuredError(
 				message: 'Authentication failed - invalid or missing access key',
 				recoverable: true,
 				guidance: [
-					`CONSTELLATION_ACCESS_KEY env var verification: ${envDiagnostic}`,
-					'Run: constellation auth',
+					`Access key check: ${keyDiagnostic}`,
+					remedy,
 					'Check that your access key has not expired',
 				],
 				context: baseContext,
@@ -173,7 +201,7 @@ export function createStructuredError(
 				error,
 				apiMethod || 'unknown',
 				baseContext,
-			)}\n\nCONSTELLATION_ACCESS_KEY check — ${envDiagnostic}`,
+			)}\n\nAccess key check: ${keyDiagnostic}\n${remedy}`,
 		};
 	}
 
@@ -211,6 +239,7 @@ export function createStructuredError(
 					'Provide the required `cwd` parameter with the absolute path to the project directory (e.g., cwd: "/path/to/project")',
 					'Verify the project has a constellation.json file at the git root',
 					'If no constellation.json exists, run: constellation init && constellation auth && constellation index',
+					`Access key check: ${inspectAccessKey(context)}`,
 				],
 				context: baseContext,
 				docs: DOCS_URLS.setup,
@@ -266,7 +295,7 @@ export function createStructuredError(
 				guidance: [
 					'Check the tool name is spelled correctly',
 					// FIX SB-88: Only mention API method when authenticated
-					...(hasApiKeyConfigured()
+					...(hasApiKey
 						? ['Use api.listMethods() to see available tools']
 						: []),
 					'Refer to documentation for available tools',
@@ -299,7 +328,7 @@ export function createStructuredError(
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			errorDetails.suggestedCode = `// Check project capabilities first:
 const caps = await api.getCapabilities();
 if (!caps.isIndexed) {
@@ -340,7 +369,7 @@ if (!caps.isIndexed) {
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			errorDetails.suggestedCode = `// Retry with reduced scope:
 // If using depth, reduce it: depth=1 instead of depth=3
 // If using limit, reduce it: limit=10 instead of limit=100
@@ -428,7 +457,7 @@ const result = await api.searchSymbols({
 
 	// Generic Error - analyze message to categorize
 	if (error instanceof Error) {
-		return createErrorFromMessage(error, baseContext, apiMethod);
+		return createErrorFromMessage(error, baseContext, hasApiKey, apiMethod);
 	}
 
 	// Unknown error type
@@ -460,6 +489,7 @@ function createErrorFromMessage(
 		branchName: string;
 		apiMethod?: string;
 	},
+	hasApiKey: boolean,
 	apiMethod?: string,
 ): McpErrorResponse {
 	const message = error.message.toLowerCase();
@@ -633,16 +663,14 @@ function createErrorFromMessage(
 			guidance: [
 				'Verify the symbol name is correct',
 				// FIX SB-88: Only mention API method when authenticated
-				...(hasApiKeyConfigured()
-					? ['Use api.searchSymbols() to find the symbol']
-					: []),
+				...(hasApiKey ? ['Use api.searchSymbols() to find the symbol'] : []),
 				'Re-index the project if the symbol was recently added',
 			],
 			context: baseContext,
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			// Extract symbol name from error message for a targeted broader search
 			const symbolMatch = error.message.match(
 				/(?:symbol|not found)[:\s]+["']?(\w+)["']?/i,
@@ -700,7 +728,7 @@ return results.symbols.map(s => ({
 		};
 
 		// FIX SB-88: Only include detailed API suggestions when authenticated
-		if (hasApiKeyConfigured()) {
+		if (hasApiKey) {
 			// Extract file path from error message for targeted suggestion
 			const fileMatch = error.message.match(
 				/(?:file|path)[:\s]+["']?([^\s"']+)["']?/i,

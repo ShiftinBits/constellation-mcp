@@ -189,7 +189,7 @@ export async function getProjectCapabilities(
 			message.includes('403')
 		) {
 			return createNotIndexedCapabilities(
-				'Authentication failed - run: constellation auth',
+				'Authentication failed - call `await api.ping()` for the cause and the next steps',
 			);
 		}
 

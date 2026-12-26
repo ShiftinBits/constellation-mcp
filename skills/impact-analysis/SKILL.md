@@ -140,11 +140,11 @@ The analysis informs the change; it does not replace it. If the user already ask
 
 ## If the call fails
 
-| Failure                                                                                        | What to do                                                                                                        |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The tool can't be called                                                                       | Search for the symbol as text and say the result is incomplete, because it misses indirect and dynamic references |
-| `AUTH_ERROR`, `PROJECT_NOT_INDEXED`, or `EXECUTION_ERROR` with "Configuration not initialized" | Mention the error briefly, suggest the `constellation-troubleshooting` skill, then fall back to a text search     |
-| `SYMBOL_NOT_FOUND`                                                                             | The symbol may be renamed, deleted or misspelled. Check the file path, or search with a shorter name              |
+| Failure                               | What to do                                                                                                        |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The tool can't be called              | Search for the symbol as text and say the result is incomplete, because it misses indirect and dynamic references |
+| `AUTH_ERROR` or `PROJECT_NOT_INDEXED` | Mention the error briefly, suggest the `constellation-troubleshooting` skill, then fall back to a text search     |
+| `SYMBOL_NOT_FOUND`                    | The symbol may be renamed, deleted or misspelled. Check the file path, or search with a shorter name              |
 
 A partial assessment from a text search is better than none.
 

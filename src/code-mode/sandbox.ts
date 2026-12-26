@@ -21,6 +21,7 @@
 
 import vm from 'vm';
 import {
+	AuthenticationError,
 	ConstellationClient,
 	ConstellationClientError,
 } from '../client/constellation-client.js';
@@ -396,10 +397,12 @@ export class CodeModeSandbox {
 		this.configContext = configContext;
 
 		// Validate config is properly initialized before proceeding
-		if (!configContext.config || !configContext.apiKey) {
-			throw new Error(
-				'Configuration not initialized. Ensure CONSTELLATION_ACCESS_KEY and CONSTELLATION_API_URL are set.',
-			);
+		if (!configContext.config) {
+			throw new Error('Configuration not initialized.');
+		}
+		// Typed so the caller gets AUTH_ERROR and its access key guidance
+		if (!configContext.apiKey) {
+			throw new AuthenticationError('No usable access key');
 		}
 
 		this.options = {

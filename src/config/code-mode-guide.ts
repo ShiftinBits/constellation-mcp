@@ -134,7 +134,7 @@ function getGuideRecipesSection(): string {
 // → resultContext.reason tells you WHY it's empty: "no_matches" vs "branch_not_indexed"
 
 // Error — structured with recovery guidance (key fields shown; full response includes type, recoverable, context)
-{ success: false, error: { code: "AUTH_ERROR", message: "...", guidance: ["Check CONSTELLATION_ACCESS_KEY"] } }
+{ success: false, error: { code: "AUTH_ERROR", message: "...", guidance: ["Access key check: ...", "..."] } }
 \`\`\`
 
 ### Top 3 Method Response Shapes
@@ -235,7 +235,7 @@ Error shape: \`{success, error: {code, message, guidance[], suggestedCode?, alte
 - **Check \`alternativeApproach\`** — suggests Grep/Glob when they fit better
 - **\`recoverable: true\`** means user action can fix it; \`false\` means fall back to Grep/Glob
 
-Common codes: \`AUTH_ERROR\` → run \`constellation auth\` | \`PROJECT_NOT_INDEXED\` → run \`constellation index\` | \`SYMBOL_NOT_FOUND\` → try broader search or Grep | \`API_CALL_LIMIT_EXCEEDED\` → batch with \`Promise.all\`, narrow the query, or split across executions
+Common codes: \`AUTH_ERROR\` → follow \`error.guidance\` | \`PROJECT_NOT_INDEXED\` → run \`constellation index\` | \`SYMBOL_NOT_FOUND\` → try broader search or Grep | \`API_CALL_LIMIT_EXCEEDED\` → batch with \`Promise.all\`, narrow the query, or split across executions
 
 \`EXECUTION_TIMEOUT\` recovery:
 - Heavy whole-project methods (\`findCircularDependencies\`, \`findOrphanedCode\`, \`impactAnalysis\`, \`getArchitectureOverview\`) cost the most — reduce scope first (smaller \`limit\`, lower \`depth\`); if already near the ceiling, try sequential calls instead of \`Promise.all\`

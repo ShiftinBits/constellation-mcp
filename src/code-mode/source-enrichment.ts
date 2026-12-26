@@ -11,6 +11,7 @@
 
 import path from 'path';
 import { promises as fs } from 'fs';
+import { getAccessKeyFilePath } from '../config/access-key.js';
 import {
 	SNIPPET_CONTEXT_LINES,
 	SNIPPET_MAX_LINES,
@@ -180,6 +181,9 @@ export async function batchReadFiles(
 	}
 
 	const resolvedRoot = await fs.realpath(path.resolve(projectRoot));
+	const keyFilePath = await fs
+		.realpath(getAccessKeyFilePath() ?? '')
+		.catch(() => undefined);
 	const readPromises = Array.from(uniquePaths).map(async (filePath) => {
 		try {
 			const absolutePath = await fs.realpath(
@@ -193,6 +197,10 @@ export async function batchReadFiles(
 				!absolutePath.startsWith(resolvedRoot + path.sep)
 			)
 				return;
+
+			// The project root can be the home directory; snippets reach the
+			// sandbox, so they must never hold the access key
+			if (absolutePath === keyFilePath) return;
 
 			// Check file size before reading to prevent memory spikes on large files
 			const stat = await fs.stat(absolutePath);

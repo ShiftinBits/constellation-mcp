@@ -33,9 +33,11 @@ import {
 	type ConfigContext,
 } from '../../src/config/config-cache.js';
 import type { ConstellationConfig } from '../../src/config/config.js';
+import { DEFAULT_API_URL } from '../../src/constants/urls.js';
 import { buildServer } from '../../src/server.js';
 import { loadSkillCatalog } from '../../src/skills.js';
 import { METHOD_SUMMARIES } from '../../src/types/method-summaries.js';
+import { createTempHome, type TempHome } from '../helpers/access-key.js';
 
 // Mock worker-path to avoid import.meta.url (not supported in ts-jest CJS mode)
 jest.mock('../../src/code-mode/worker-path.js', () => ({
@@ -255,8 +257,13 @@ describe('buildServer', () => {
 
 		describe('failed calls', () => {
 			let getConfig: jest.SpiedFunction<typeof configCache.getConfigForPath>;
+			let home: TempHome;
+			const envKey = process.env.CONSTELLATION_ACCESS_KEY;
 
 			beforeEach(() => {
+				// Error guidance describes the key of whoever runs the tests otherwise
+				home = createTempHome();
+				delete process.env.CONSTELLATION_ACCESS_KEY;
 				getConfig = jest
 					.spyOn(configCache, 'getConfigForPath')
 					.mockResolvedValue(CONFIG_CONTEXT);
@@ -264,6 +271,9 @@ describe('buildServer', () => {
 
 			afterEach(() => {
 				jest.restoreAllMocks();
+				home.remove();
+				if (envKey === undefined) delete process.env.CONSTELLATION_ACCESS_KEY;
+				else process.env.CONSTELLATION_ACCESS_KEY = envKey;
 			});
 
 			const call = (code = 'return 1') =>
@@ -332,6 +342,24 @@ describe('buildServer', () => {
 						return call('return await api.ping()');
 					},
 					{},
+				],
+				[
+					'there is no access key',
+					'AUTH_ERROR',
+					() => {
+						getConfig.mockResolvedValue({
+							...CONFIG_CONTEXT,
+							config: { apiUrl: DEFAULT_API_URL } as ConstellationConfig,
+							apiKey: '',
+						});
+						return call('return await api.ping()');
+					},
+					{
+						guidance: expect.arrayContaining([
+							expect.stringContaining('[MISSING]'),
+							expect.stringMatching(/^Run: constellation auth\b/),
+						]),
+					},
 				],
 				[
 					'the project is unknown to the API',

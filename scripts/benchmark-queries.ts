@@ -11,19 +11,15 @@ import { performance } from 'perf_hooks';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { ConstellationClient } from '../src/client/constellation-client.js';
+import {
+	describeAccessKey,
+	resolveAccessKey,
+} from '../src/config/access-key.js';
 import { ConstellationConfig } from '../src/config/config.ts';
 
 // --- Configuration ---
 
 const CONFIG_PATH = resolve(process.cwd(), 'constellation.json');
-const ACCESS_KEY = process.env.CONSTELLATION_ACCESS_KEY;
-
-if (!ACCESS_KEY) {
-	console.error(
-		'Error: CONSTELLATION_ACCESS_KEY environment variable is required.',
-	);
-	process.exit(1);
-}
 
 let configData: { apiUrl: string; branch: string; projectId: string };
 try {
@@ -34,7 +30,12 @@ try {
 }
 
 const config = ConstellationConfig.fromJSON(configData);
-const client = new ConstellationClient(config, ACCESS_KEY);
+const accessKey = resolveAccessKey(config.apiUrl);
+if (!accessKey.key) {
+	console.error(`Error: ${describeAccessKey(accessKey)}`);
+	process.exit(1);
+}
+const client = new ConstellationClient(config, accessKey.key);
 const projectContext = {
 	projectId: configData.projectId,
 	branchName: configData.branch,

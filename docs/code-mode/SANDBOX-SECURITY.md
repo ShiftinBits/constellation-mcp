@@ -20,6 +20,9 @@ Before execution, code is validated against dangerous patterns:
 - `globalThis`, `Reflect`, `Proxy` - Escape vectors blocked
 - `while(true)`, `for(;;)` - Infinite loops blocked
 
+These checks catch accidental use. They are not a complete defence against code
+written to get around them.
+
 ### 2. Prototype Freezing (SB-102)
 
 All built-in prototypes are frozen to prevent prototype pollution attacks:
@@ -129,6 +132,8 @@ This sandbox assumes:
 1. **Code is AI-generated** - From trusted AI systems (Claude, GPT, etc.)
 2. **Environment is isolated** - MCP server runs with OS-level isolation
 3. **Users are non-malicious** - Not intentionally crafting escape code
+4. **The code is trusted with what the server can read** - Anything the server process
+   can read, including the access key, should not be considered secret from the code it runs
 
 ## Production Recommendations
 

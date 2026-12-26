@@ -33,7 +33,13 @@ describe('mapErrorToMessage', () => {
 			const result = mapErrorToMessage(error, 'search_symbols');
 
 			expect(result).toContain('Authentication Failed');
-			expect(result).toContain('constellation auth');
+		});
+
+		it('should leave the advice to the caller, which knows the address', () => {
+			const error = new AuthenticationError('Invalid API key');
+			const result = mapErrorToMessage(error, 'search_symbols');
+
+			expect(result).not.toMatch(/constellation auth|ACCESS_KEY/);
 		});
 	});
 
@@ -141,13 +147,6 @@ describe('mapErrorToMessage', () => {
 	});
 
 	describe('Actionable guidance', () => {
-		it('should provide actionable steps for authentication errors', () => {
-			const error = new AuthenticationError('Invalid key');
-			const result = mapErrorToMessage(error, 'search_symbols');
-
-			expect(result).toContain('constellation auth');
-		});
-
 		it('should provide actionable steps for not found errors', () => {
 			const error = new NotFoundError('Project not found');
 			const result = mapErrorToMessage(error, 'search_symbols');
