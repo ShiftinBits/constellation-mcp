@@ -15,7 +15,7 @@ Call the `code_intel` tool with this code:
 return await api.getArchitectureOverview({});
 ```
 
-If `metadata.totalFiles` is 0, the branch has not been indexed. Say so, and suggest running `constellation index`.
+If `metadata.totalFiles` is 0, the branch has not been indexed. Say so. If `apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`, don't run the index yourself: see "Access key and permissions" in the `constellation-troubleshooting` skill. Otherwise, suggest running `constellation index`.
 
 ## Report
 
