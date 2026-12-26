@@ -52,7 +52,7 @@ const CUSTOM_SERVER =
 const NOT_INDEXED_LINE = "⚠ This branch hasn't been indexed yet · const index";
 const NOT_INDEXED_CUSTOM_LINE =
 	'⚠ This branch hasn\'t been indexed yet · this project uses a custom address · ask Claude to follow "Access key and permissions" in the constellation-troubleshooting skill';
-const REPORT_NOT_INDEXED = `report \`${NOT_INDEXED_CUSTOM_LINE}\` under the brand line if ${CUSTOM_SERVER}, and \`${NOT_INDEXED_LINE}\` if not`;
+const REPORT_NOT_INDEXED = `first read \`apiUrl\` in \`constellation.json\`, then report \`${NOT_INDEXED_CUSTOM_LINE}\` under the brand line if ${CUSTOM_SERVER}, and \`${NOT_INDEXED_LINE}\` if not`;
 
 const NEXT_STEP =
 	"the first command in `error.guidance` (written with the CLI's `const` shorthand, as in `const auth`)";
@@ -393,7 +393,7 @@ If \`result.partialIndex\` is present, show the index as \`⚠ partial\` instead
 
 ### If \`result.isIndexed\` is false and \`result.limitations\` contains "Project not indexed":
 
-If ${CUSTOM_SERVER}:
+First read \`apiUrl\` in \`constellation.json\`. If ${CUSTOM_SERVER}:
 
 ${health(OK, OK, OK, '⚠ not indexed', NOT_INDEXED_CUSTOM_LINE)}
 

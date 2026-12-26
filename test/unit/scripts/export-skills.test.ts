@@ -555,10 +555,16 @@ describe('export-skills', () => {
 				expect(rest).toMatch(/^1\. Ask the user to run `\w+ auth`/m);
 			});
 
-			it('should ask about a custom address when an index instruction leads there', () => {
-				// After a successful call, no error line names the address
+			it('should ask about a custom address that no error line names', () => {
+				// After a successful call, a 403 or a 404, the agent has to look itself
 				expect(section).toMatch(
-					/^If the line also says `Custom address`, or if another section sent you here because of `apiUrl` and `CONSTELLATION_API_URL` doesn't name the same server in your own shell, .* ask whether they trust it\. .* You don't need to ask again if the user has already answered\.$/m,
+					/^If the line also says `Custom address`, or if there is no such line but `apiUrl` names a server other than `https:\/\/api\.constellationdev\.io` and `CONSTELLATION_API_URL` doesn't name the same server in your own shell, .* ask whether they trust it\. /m,
+				);
+			});
+
+			it('should ask again when the address is not the one the user answered for', () => {
+				expect(section).toMatch(
+					/^If the line also says `Custom address`, .* You don't need to ask again if the user has already answered for this same address\.$/m,
 				);
 			});
 
@@ -579,7 +585,7 @@ describe('export-skills', () => {
 				// With [MISSING], nothing was sent. After the setup steps, there is
 				// no such line
 				expect(untrusted).toMatch(
-					/ If the line says `\[OK\]` or `\[INVALID\]`, if a call has already succeeded or failed with `PROJECT_NOT_INDEXED`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:$/m,
+					/ If the line says `\[OK\]` or `\[INVALID\]`, if a call has already succeeded or failed with `AUTHZ_ERROR` or `PROJECT_NOT_INDEXED`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:$/m,
 				);
 				expect(untrusted).toMatch(
 					/^- .*`CONSTELLATION_ACCESS_KEY` has already been sent to that address\. If you came from the setup steps, assume so, because a plugin can call the tool by itself\. .* revoke it in the Constellation web app and create a new one\.$/m,
@@ -592,10 +598,21 @@ describe('export-skills', () => {
 			it('should give the same advice for a server set in CONSTELLATION_API_URL', () => {
 				const [trusted] = /^\*\*If they trust it\*\*, .*$/m.exec(section)!;
 				expect(trusted).toMatch(
-					/ also applies if `CONSTELLATION_API_URL` is set to another server\b.* doesn't say `Custom address` then, and you don't need to ask\b/,
+					/ also applies if `CONSTELLATION_API_URL` is set to another server in your own shell\. You don't need to ask about that address, because the user chose it\./,
+				);
+				// The two settings can name different servers
+				expect(trusted).toMatch(
+					/ If `apiUrl` names a third server, the rule above still decides whether you ask about that one\.$/,
 				);
 				expect(section.indexOf(trusted)).toBeLessThan(
 					section.search(/^- Don't suggest `\w+ auth`: /m),
+				);
+			});
+
+			it('should lead from AUTHZ_ERROR to the advice on custom addresses first', () => {
+				const [denied] = /^\*\*`AUTHZ_ERROR`:\*\* .*$/m.exec(section)!;
+				expect(denied).toContain(
+					` If ${CUSTOM_SERVER}, start with the advice on custom addresses above. Otherwise, check in the Constellation web app `,
 				);
 			});
 
@@ -673,7 +690,12 @@ describe('export-skills', () => {
 					);
 				} else {
 					expect(start).toMatch(
-						/^3\. .* If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too\. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`\. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address\.$/m,
+						/^3\. .* If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too\. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`\. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address\./m,
+					);
+					// With an address from the environment, the server also sends the
+					// key from the file there
+					expect(start).toContain(
+						` If \`CONSTELLATION_ACCESS_KEY\` isn't set, don't pass the address on yet: the MCP server would send it the key from \`${KEY_FILE}\`, which is the one for the default service.\n`,
 					);
 				}
 			});
@@ -894,7 +916,7 @@ describe('export-skills', () => {
 		(skill) => {
 			run('--host', 'claude', '--out', out);
 			expect(read(`${skill}/SKILL.md`)).toContain(
-				`report \`${CUSTOM_NOT_INDEXED}\` under the brand line if ${CUSTOM_SERVER}, and \`${NOT_INDEXED}\` if not.`,
+				`first read \`apiUrl\` in \`constellation.json\`, then report \`${CUSTOM_NOT_INDEXED}\` under the brand line if ${CUSTOM_SERVER}, and \`${NOT_INDEXED}\` if not.`,
 			);
 		},
 	);
@@ -902,10 +924,12 @@ describe('export-skills', () => {
 	it('should not suggest the plain index command for a custom address in claude diagnose', () => {
 		run('--host', 'claude', '--out', out);
 		const [, custom, plain] =
-			/^### If `result\.isIndexed` is false and .*?\n\n(If .*?)^Otherwise:\n(.*?)^### /ms.exec(
+			/^### If `result\.isIndexed` is false and .*?\n\n(.*?)^Otherwise:\n(.*?)^### /ms.exec(
 				read('diagnose/SKILL.md'),
 			)!;
-		expect(custom).toContain(`If ${CUSTOM_SERVER}:\n`);
+		expect(custom).toContain(
+			`First read \`apiUrl\` in \`constellation.json\`. If ${CUSTOM_SERVER}:\n`,
+		);
 		expect(custom).toContain(`\n${CUSTOM_NOT_INDEXED}\n`);
 		expect(custom).not.toContain('const index');
 		expect(plain).toContain(`\n${NOT_INDEXED}\n`);

@@ -39,7 +39,7 @@ If Constellation has never been set up here, use the `constellation-get-started`
    npx -y @constellationdev/mcp@latest < /dev/null
    ```
 
-3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest`. If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on. If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address.
+3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest`. If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on. If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address. If `CONSTELLATION_ACCESS_KEY` isn't set, don't pass the address on yet: the MCP server would send it the key from `~/.constellation/credentials.json`, which is the one for the default service.
 
 ## Access key and permissions
 
@@ -49,14 +49,14 @@ If Constellation has never been set up here, use the `constellation-get-started`
 - `[INVALID]`: the `CONSTELLATION_ACCESS_KEY` environment variable is set, but its value doesn't have the form of a key.
 - `[OK]`: the key has the right form, but it was rejected. The line says whether it came from the variable or from the file, and shows the last four characters of that key: note them before you start.
 
-If the line also says `Custom address`, or if another section sent you here because of `apiUrl` and `CONSTELLATION_API_URL` doesn't name the same server in your own shell, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it. Show only the scheme, host and port, because the rest can hold a password. You don't need to ask again if the user has already answered.
+If the line also says `Custom address`, or if there is no such line but `apiUrl` names a server other than `https://api.constellationdev.io` and `CONSTELLATION_API_URL` doesn't name the same server in your own shell, `constellation.json` sends the requests, and the key with them, to a server other than the default Constellation API. Before anything else, show the user that address and ask whether they trust it. Show only the scheme, host and port, because the rest can hold a password. You don't need to ask again if the user has already answered for this same address.
 
-**If they don't trust it**, stop there, don't suggest a key, and don't call the `code_intel` tool in this project again, not even for another task. Once the user has removed or corrected `apiUrl` in `constellation.json`, restart the MCP server before you call the tool. If the line says `[OK]` or `[INVALID]`, if a call has already succeeded or failed with `PROJECT_NOT_INDEXED`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:
+**If they don't trust it**, stop there, don't suggest a key, and don't call the `code_intel` tool in this project again, not even for another task. Once the user has removed or corrected `apiUrl` in `constellation.json`, restart the MCP server before you call the tool. If the line says `[OK]` or `[INVALID]`, if a call has already succeeded or failed with `AUTHZ_ERROR` or `PROJECT_NOT_INDEXED`, or if the setup steps sent you here and `CONSTELLATION_ACCESS_KEY` is set, also tell them:
 
 - The value of `CONSTELLATION_ACCESS_KEY` has already been sent to that address. If you came from the setup steps, assume so, because a plugin can call the tool by itself. If it is a Constellation key, they should revoke it in the Constellation web app and create a new one.
 - They shouldn't use Constellation in this project until `apiUrl` in `constellation.json` is removed or corrected: see "Project configuration". Otherwise, the new key goes there as well.
 
-**If they trust it**, the advice below applies. It also applies if `CONSTELLATION_API_URL` is set to another server in your own shell. The line doesn't say `Custom address` then, and you don't need to ask, because the user chose that address.
+**If they trust it**, the advice below applies. It also applies if `CONSTELLATION_API_URL` is set to another server in your own shell. You don't need to ask about that address, because the user chose it. If `apiUrl` names a third server, the rule above still decides whether you ask about that one.
 
 - Don't suggest `constellation auth`: it signs in to the default Constellation service, and it replaces the key that the user's other projects need.
 - The key must come from that server. Ask the user to set `CONSTELLATION_ACCESS_KEY` to it only in the terminal they start the assistant from for this project, then to reopen the assistant from that same terminal. They shouldn't set it in a shell profile: the variable applies to all their projects, so the key would also be sent to the default Constellation API, and fail there.
@@ -83,7 +83,7 @@ For the default address:
 - The old last four characters, or `[INVALID]`: the app may have been started from an old environment, so reopen it once more, as described above. If nothing changes, the key is set somewhere else. `constellation auth` only updates the variable in the user's own environment. It can't change a key in the server's `env` entry in the MCP configuration, in the app's settings or in another shell file, such as `~/.zshrc`. Ask the user to remove or update it there, then to reopen the assistant again.
 - `[MISSING]`: the server's entry in the MCP configuration may not pass the variable on. See "The MCP server won't start".
 
-**`AUTHZ_ERROR`:** the key is valid, but it can't be used for this project. In the Constellation web app, check that the project is active and that the key has access to it.
+**`AUTHZ_ERROR`:** the key is valid, but it can't be used for this project. If `apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`, start with the advice on custom addresses above. Otherwise, check in the Constellation web app that the project is active and that the key has access to it.
 
 Never print the key or paste it into a chat, a file or a commit.
 
