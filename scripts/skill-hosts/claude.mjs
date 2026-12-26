@@ -46,6 +46,14 @@ const UNREACHABLE_LINE =
 	"✗ API_UNREACHABLE · Constellation's API can't be reached · check your network and the apiUrl in constellation.json";
 const NO_KEY_LINE = `✗ AUTH_ERROR · No usable access key was found · ${NEW_KEY}`;
 
+// The plain command would use the default service, or the wrong key
+const CUSTOM_SERVER =
+	'`apiUrl` in `constellation.json` or `CONSTELLATION_API_URL` names a server other than `https://api.constellationdev.io`';
+const NOT_INDEXED_LINE = "⚠ This branch hasn't been indexed yet · const index";
+const NOT_INDEXED_CUSTOM_LINE =
+	'⚠ This branch hasn\'t been indexed yet · this project uses a custom address · ask Claude to follow "Access key and permissions" in the constellation-troubleshooting skill';
+const REPORT_NOT_INDEXED = `report \`${NOT_INDEXED_CUSTOM_LINE}\` under the brand line if ${CUSTOM_SERVER}, and \`${NOT_INDEXED_LINE}\` if not`;
+
 const NEXT_STEP =
 	"the first command in `error.guidance` (written with the CLI's `const` shorthand, as in `const auth`)";
 
@@ -82,10 +90,15 @@ const architecture = userSkill({
 	description: 'Get a high-level overview of the codebase architecture',
 	omits: ['If the call fails'],
 	body: ({
+		code,
 		content,
 	}) => `Retrieve a high-level architectural overview of the codebase.
 
-${content('Get the overview')}
+Call the \`code_intel\` tool with this code:
+
+${code('Get the overview')}
+
+If \`metadata.totalFiles\` is 0, the branch has not been indexed: ${REPORT_NOT_INDEXED}.
 
 **Present the following**, starting with the brand line (values on one row joined with \` · \`):
 
@@ -286,7 +299,7 @@ ${layout(
 - Focus on files with multiple orphans first
 - Some files are never checked, so the list may not be complete. Name the ones that matter in this project
 
-**If no orphans are found**, check \`resultContext.reason\`. For \`branch_not_indexed\`, report \`⚠ This branch hasn't been indexed yet · const index\` under the brand line. Otherwise report \`✓ No unused exports in the files that were checked\`.
+**If no orphans are found**, check \`resultContext.reason\`. For \`branch_not_indexed\`, ${REPORT_NOT_INDEXED}. For any other reason, report \`✓ No unused exports in the files that were checked\`.
 
 ${ON_ERROR}`,
 });
@@ -380,13 +393,13 @@ If \`result.partialIndex\` is present, show the index as \`⚠ partial\` instead
 
 ### If \`result.isIndexed\` is false and \`result.limitations\` contains "Project not indexed":
 
-${health(
-	OK,
-	OK,
-	OK,
-	'⚠ not indexed',
-	"⚠ This branch hasn't been indexed yet · const index",
-)}
+If ${CUSTOM_SERVER}:
+
+${health(OK, OK, OK, '⚠ not indexed', NOT_INDEXED_CUSTOM_LINE)}
+
+Otherwise:
+
+${health(OK, OK, OK, '⚠ not indexed', NOT_INDEXED_LINE)}
 
 ### If \`result.isIndexed\` is false for any other reason:
 
@@ -501,7 +514,7 @@ When you report an error to the user, start with \`${BRAND} · <topic>\` and put
 - **If they trust it**, follow the steps with these changes:
   - Step 2: don't suggest \`constellation auth\` or the **Sign in** button. The key must come from that server, so one that was set without \`CONSTELLATION_API_URL\` may be the wrong one: see "Access key and permissions" below.
   - Step 3: skip it. \`constellation init\` writes the file again without \`apiUrl\`, which moves the project to the default service.
-  - Step 4: before you call the tool, check in your own shell that \`CONSTELLATION_API_URL\` names that server and that \`CONSTELLATION_ACCESS_KEY\` is set, without printing the key. If either is missing, don't call the tool yet. Ask the user to set \`CONSTELLATION_API_URL\` to the value of \`apiUrl\` and \`CONSTELLATION_ACCESS_KEY\` to the key from that server, both in one terminal, and to start Claude Code from that same terminal. With only \`CONSTELLATION_API_URL\` set, the MCP server sends that address the key from \`~/.constellation/credentials.json\`, which is the one for the default service. They shouldn't set the variables in a shell profile, because they apply to all their projects. Call the tool only once both are set, and skip the rest of step 4 unless it reports \`[MISSING]\`. In that case, ask the user to reopen Claude Code from that same terminal.
+  - Step 4: before you call the tool, check in your own shell that \`CONSTELLATION_API_URL\` names that server and that \`CONSTELLATION_ACCESS_KEY\` is set, without printing the key. If either is missing, don't call the tool yet. Ask the user to set \`CONSTELLATION_API_URL\` to the value of \`apiUrl\` and \`CONSTELLATION_ACCESS_KEY\` to the key from that server, both in one terminal, and to start Claude Code from that same terminal. With only \`CONSTELLATION_API_URL\` set, the MCP server sends that address the key from \`~/.constellation/credentials.json\`, which is the one for the default service. They shouldn't set the variables in a shell profile, because they apply to all their projects. If both were already set before you asked, ask the user whether that key is from this server, because a shell file can load the one for the default service. If it isn't, don't call the tool until they have set the right key in the same way. Call the tool only once both are set, and skip the rest of step 4 unless it reports \`[MISSING]\`. In that case, ask the user to reopen Claude Code from that same terminal.
   - Step 6: don't run the index yourself. Ask the user to run \`constellation index --wait\` in the project root, in a terminal where they have set both \`CONSTELLATION_API_URL\` and \`CONSTELLATION_ACCESS_KEY\` as in step 4. A new terminal needs both again. The CLI ignores \`apiUrl\` in the file and reads only \`CONSTELLATION_API_URL\`, and your own shell can load the key for the default service again, even if the user set another one. Also tell the user what step 6 says about \`git pull\` and the upload, and wait until they say that the index is done.
 
 1. Ask before installing the CLI globally with \`npm install -g @constellationdev/cli\`.
