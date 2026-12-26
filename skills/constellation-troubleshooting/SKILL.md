@@ -39,7 +39,7 @@ If Constellation has never been set up here, use the `constellation-get-started`
    npx -y @constellationdev/mcp@latest < /dev/null
    ```
 
-3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest`. If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on.
+3. Check that the server's entry in the MCP configuration runs `npx -y @constellationdev/mcp@latest`. If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on. If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address.
 
 ## Access key and permissions
 

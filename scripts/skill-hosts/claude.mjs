@@ -536,7 +536,7 @@ The MCP server finds a new \`constellation.json\` by itself, but if it was start
        "constellation": {
          "type": "stdio",
          "command": "npx",
-         "args": ["-y", "@constellationdev/mcp@<version>"],
+         "args": ["-y", "@constellationdev/mcp@<version>", "--no-skills"],
          "env": {
            "CONSTELLATION_ACCESS_KEY": "\${CONSTELLATION_ACCESS_KEY}"
          }

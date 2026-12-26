@@ -658,8 +658,24 @@ describe('export-skills', () => {
 				expect(start).toMatch(
 					host === 'claude'
 						? /"CONSTELLATION_ACCESS_KEY": "\$\{CONSTELLATION_ACCESS_KEY\}"/
-						: /^3\. .*If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on\.$/m,
+						: /^3\. .*If the access key is in the `CONSTELLATION_ACCESS_KEY` environment variable, the entry also has to pass that variable on\./m,
 				);
+			});
+
+			it('should say how the MCP configuration passes a custom address on', () => {
+				const [, start] = /^## The MCP server won't start\n\n(.*?)^## /ms.exec(
+					text,
+				)!;
+				if (host === 'claude') {
+					// Claude Code passes its whole environment on, so `env` needs no address
+					expect(start).toContain(
+						'"args": ["-y", "@constellationdev/mcp@<version>", "--no-skills"],',
+					);
+				} else {
+					expect(start).toMatch(
+						/^3\. .* If the user has set `CONSTELLATION_API_URL`, the entry has to pass that on too\. Otherwise the key for their own server goes to the default service, or to the address in `apiUrl`\. Leave it out if it isn't set, because some apps pass on the unexpanded placeholder as the address\.$/m,
+					);
+				}
 			});
 
 			it('should name the key file the server reads for [MISSING]', () => {
